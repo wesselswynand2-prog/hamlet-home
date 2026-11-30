@@ -138,6 +138,8 @@ async def test_inverter_and_battery_alarms_pop_up(enable_custom_integrations, ha
     assert len(act) == 1 and act[0]["name"] == "Inverter / battery alarm" and act[0]["level"] == "warning"
     assert act[0]["text"] == "Pylontech Battery: Low voltage alarm – warning"
     snap = ctl.snapshot()["device_alarms"]["active"]
+    since = snap[0].pop("since")
+    assert since == hass.states.get("sensor.pylontech_battery_low_voltage_alarm").last_changed.isoformat()
     assert snap == [{"entity_id": "sensor.pylontech_battery_low_voltage_alarm", "name": "Low voltage alarm", "device": "Pylontech Battery",
                      "kind": "battery", "level": "warning", "state": "1"}]
     a.acknowledge(None)
@@ -173,6 +175,10 @@ async def test_inverter_and_battery_alarms_pop_up(enable_custom_integrations, ha
     await hass.async_block_till_done()
     await a.async_evaluate()
     assert len(a.dev_log) == 3 and a.dev_log[-1]["level"] == "alarm" and a.dev_log[-1]["end"] is None
+    # "since" stays when it first came on, not when the warning turned into an alarm
+    first = hass.states.get("sensor.pylontech_battery_low_voltage_alarm")
+    assert [x["since"] for x in ctl.device_alarms()["active"]] == [ctl._dev_alarms._since["sensor.pylontech_battery_low_voltage_alarm"]]
+    assert ctl._dev_alarms._since["sensor.pylontech_battery_low_voltage_alarm"] != first.last_changed.isoformat()
     # the log is kept over a restart and sent to the Alarms page
     assert a._data()["dev_log"] == a.dev_log
     ws = await hass_ws_client(hass)

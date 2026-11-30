@@ -72,6 +72,7 @@ class DeviceAlarms:
         self._ents: list[dict] = []
         self._key: tuple = ()
         self._t = 0.0
+        self._since: dict[str, str] = {}   # entity -> when it came on (stays the same when a warning turns into an alarm)
 
     def entities(self, source_entities: list[str], extra: list[str] | None = None) -> list[dict]:
         key = (tuple(sorted(source_entities)), tuple(extra or ()))
@@ -112,10 +113,14 @@ class DeviceAlarms:
         ents = self.entities(source_entities, extra)
         active = []
         for a in ents:
-            st = self.hass.states.get(a["entity_id"])
+            eid = a["entity_id"]
+            st = self.hass.states.get(eid)
             lvl = status(st.state if st else None, a["domain"])
             if lvl:
-                active.append({**{k: a[k] for k in ("entity_id", "name", "device", "kind")}, "level": lvl, "state": st.state})
+                since = self._since.setdefault(eid, st.last_changed.isoformat())
+                active.append({**{k: a[k] for k in ("entity_id", "name", "device", "kind")}, "level": lvl, "state": st.state, "since": since})
+            else:
+                self._since.pop(eid, None)
         return {"watched": len(ents), "active": active}
 
 

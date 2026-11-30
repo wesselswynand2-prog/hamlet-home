@@ -566,6 +566,13 @@ class HamletHomePanel extends HTMLElement {
   }
 
   // alarms: red dot on the bell, and a pop-up for anything not yet seen (on every tab)
+  // "Mon 30 Nov, 14:50" (with the year when it isn't this year)
+  _dateTime(iso) {
+    if (!iso) return "";
+    const d = new Date(iso);
+    return d.toLocaleString([], { weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit", ...(d.getFullYear() !== new Date().getFullYear() ? { year: "numeric" } : {}) });
+  }
+
   _renderAlarms(active) {
     const $ = (id) => this.shadowRoot.getElementById(id);
     const list = active || [];
@@ -578,7 +585,7 @@ class HamletHomePanel extends HTMLElement {
     if (!fresh.length) { pop.hidden = true; return; }
     const col = { critical: "#e34948", warning: "#eda100", info: "#2a78d6" };
     $("apoptitle").textContent = fresh.length > 1 ? `${fresh.length} alarms` : fresh[0].name;
-    const html = fresh.map((a) => `<div class="apitem" style="border-color:${col[a.level] || col.info}"><b>${esc(a.name)}</b><div>${esc(a.text)}</div></div>`).join("");
+    const html = fresh.map((a) => `<div class="apitem" style="border-color:${col[a.level] || col.info}"><b>${esc(a.name)}</b><div>${esc(a.text)}</div>${a.since ? `<div style="font-size:12px;opacity:.75;margin-top:2px">${esc(this._dateTime(a.since))}</div>` : ""}</div>`).join("");
     if (this._apopHtml !== html) { this._apopHtml = html; $("apoplist").innerHTML = html; }
     pop.hidden = false;
   }
@@ -765,7 +772,8 @@ class HamletHomePanel extends HTMLElement {
     const icon = { battery: "mdi:battery-alert-variant", charger: "mdi:solar-power-variant", inverter: "mdi:alert-octagon" };
     const html = act.map((a) => {
       const c = a.level === "warning" ? "#eda100" : "#e34948";
-      const st = /^(on|1|2|alarm|warning)$/i.test(a.state) ? "" : `<div class="dvs">${esc(a.state)}</div>`;
+      const txt = /^(on|1|2|alarm|warning)$/i.test(a.state) ? "" : `${esc(a.state)} · `;
+      const st = `<div class="dvs">${txt}since ${esc(this._dateTime(a.since))}</div>`;
       return `<div class="dva" style="--dvc:${c}" role="alert"><ha-icon icon="${icon[a.kind] || icon.inverter}"></ha-icon><div class="dvt"><b>${esc(a.device || a.kind[0].toUpperCase() + a.kind.slice(1))}</b> · ${esc(a.name)}${st}</div><span class="dvl">${a.level === "warning" ? "Warning" : "Alarm"}</span><ha-icon icon="mdi:chevron-right" style="color:var(--muted);--mdc-icon-size:18px"></ha-icon></div>`;
     }).join("");
     if (this._dvHtml !== html) { this._dvHtml = html; el.innerHTML = html; }

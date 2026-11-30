@@ -10,7 +10,7 @@ const NEEDS = { battery_current: "a battery current sensor (Configure → Power 
 const OPS = [["above", "is above"], ["below", "is below"], ["on", "turns on"], ["off", "turns off"], ["equals", "equals"]];
 const LEVEL = { critical: ["#e34948", "Critical"], warning: ["#eda100", "Warning"], info: ["#2a78d6", "Info"] };
 const ago = (iso) => { if (!iso) return ""; const m = Math.round((Date.now() - new Date(iso)) / 60000); return m < 1 ? "just now" : m < 60 ? `${m} min ago` : m < 1440 ? `${Math.round(m / 60)} h ago` : new Date(iso).toLocaleDateString(); };
-const when = (iso) => (iso ? new Date(iso).toLocaleString([], { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }) : "");
+const when = (iso) => (iso ? new Date(iso).toLocaleString([], { weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }) : "");
 
 const KIND_ICON = { battery: "mdi:battery-alert-variant", charger: "mdi:solar-power-variant", inverter: "mdi:sine-wave" };
 const dayKey = (iso) => { const d = new Date(iso); return `${d.getFullYear()}-${d.getMonth()}-${d.getDate()}`; };
@@ -20,6 +20,10 @@ const dayName = (iso) => {
   if (dayKey(iso) === dayKey(y.toISOString())) return "Yesterday";
   return d.toLocaleDateString([], { weekday: "long", day: "numeric", month: "long", ...(d.getFullYear() !== t.getFullYear() ? { year: "numeric" } : {}) });
 };
+const dateTime = (iso) => { if (!iso) return ""; const d = new Date(iso);
+  return d.toLocaleString([], { weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit", ...(d.getFullYear() !== new Date().getFullYear() ? { year: "numeric" } : {}) }); };
+const shortDate = (iso) => { const d = new Date(iso);
+  return d.toLocaleDateString([], { weekday: "short", day: "numeric", month: "short", ...(d.getFullYear() !== new Date().getFullYear() ? { year: "numeric" } : {}) }); };
 const hm = (iso) => new Date(iso).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
 const lasted = (a, b) => { const m = Math.max(0, Math.round((new Date(b) - new Date(a)) / 60000));
   return m < 1 ? "under a minute" : m < 60 ? `${m} min` : m < 1440 ? `${Math.floor(m / 60)} h ${m % 60 ? `${m % 60} min` : ""}`.trim() : `${Math.floor(m / 1440)} d ${Math.round((m % 1440) / 60)} h`; };
@@ -73,7 +77,8 @@ h2 .sub { margin-left: auto; font-size: 12px; color: var(--muted); font-weight: 
 .logsum b { display: block; font-size: 22px; font-weight: 500; font-variant-numeric: tabular-nums; } .logsum span { font-size: 12px; color: var(--muted); }
 .logday { font-size: 12px; font-weight: 600; letter-spacing: .04em; text-transform: uppercase; color: var(--muted); margin: 14px 0 6px; }
 .logrow { display: grid; grid-template-columns: minmax(150px, auto) 22px 1fr auto; gap: 10px; align-items: center; padding: 8px 0; border-top: 1px solid var(--line); font-size: 14px; }
-.logrow .tm { font-variant-numeric: tabular-nums; color: var(--muted); font-size: 13px; white-space: nowrap; }
+.logrow .tm { font-variant-numeric: tabular-nums; color: var(--muted); font-size: 13px; white-space: nowrap; line-height: 1.35; }
+.logrow .tm b { color: var(--primary-text-color); font-weight: 500; }
 .logrow ha-icon { --mdc-icon-size: 20px; color: var(--lc); }
 .logrow .what { min-width: 0; } .logrow .what .muted { font-size: 12px; display: block; }
 .logrow .dur { font-size: 12px; color: var(--muted); text-align: right; white-space: nowrap; }
@@ -121,8 +126,8 @@ class HamletHomeAlarms extends HTMLElement {
       if (dk !== lastDay) { rows += `<div class="logday">${esc(dayName(e.start))}</div>`; lastDay = dk; }
       const c = e.level === "warning" ? "#eda100" : "#e34948";
       const st = /^(on|1|2|alarm|warning)$/i.test(e.state) ? "" : `<span class="muted">${esc(e.state)}</span>`;
-      const endTxt = e.end ? `${dayKey(e.end) === dk ? hm(e.end) : `${new Date(e.end).toLocaleDateString([], { day: "numeric", month: "short" })} ${hm(e.end)}`}` : "";
-      rows += `<div class="logrow" style="--lc:${c}"><span class="tm">${hm(e.start)}${endTxt ? ` – ${esc(endTxt)}` : ""}</span><ha-icon icon="${KIND_ICON[e.kind] || KIND_ICON.inverter}"></ha-icon>
+      const endTxt = e.end ? (dayKey(e.end) === dk ? hm(e.end) : `${shortDate(e.end)} ${hm(e.end)}`) : "now";
+      rows += `<div class="logrow" style="--lc:${c}"><span class="tm"><b>${esc(shortDate(e.start))}</b><br>${esc(hm(e.start))} – ${esc(endTxt)}</span><ha-icon icon="${KIND_ICON[e.kind] || KIND_ICON.inverter}"></ha-icon>
         <span class="what"><b>${esc(e.device || e.kind)}</b> · ${esc(e.name)}<span class="lv">${e.level === "warning" ? "Warning" : "Alarm"}</span>${st}</span>
         <span class="dur">${e.end ? `lasted ${esc(lasted(e.start, e.end))}` : `<b>still on</b> · ${esc(lasted(e.start, new Date().toISOString()))}`}</span></div>`;
     }
@@ -181,7 +186,7 @@ class HamletHomeAlarms extends HTMLElement {
     card.hidden = !a.length;
     this.shadowRoot.getElementById("active").innerHTML = a.map((x) => { const [c, l] = LEVEL[x.level] || LEVEL.info;
       return `<div class="act" style="--lc:${c};border-color:${c}"><ha-icon icon="mdi:alert" style="color:${c}"></ha-icon><div><b>${esc(x.name)}</b><span class="t">${esc(x.text)}</span>
-        <div class="muted small">${l} · since ${esc(ago(x.since))}${x.acked ? " · seen" : ""}</div></div></div>`; }).join("");
+        <div class="muted small">${l} · since ${esc(dateTime(x.since))} (${esc(ago(x.since))})${x.acked ? " · seen" : ""}</div></div></div>`; }).join("");
   }
 
   _renderTargets() {
