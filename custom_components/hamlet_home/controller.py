@@ -96,6 +96,8 @@ class EnergyController:
         self._listeners: list[Callable[[], None]] = []
         self._last_push = 0.0
         self._push_pending: CALLBACK_TYPE | None = None
+        from .device_alarms import DeviceAlarms  # noqa: PLC0415
+        self._dev_alarms = DeviceAlarms(hass)
 
     # ----------------------------------------------------------------- config
     @property
@@ -543,6 +545,17 @@ class EnergyController:
         totals = {k: round(v, 3) for k, v in self.acc.days.get(day, {}).items()}
         return {**totals, **energy.money(totals, self.tariff, day)} if totals else {}
 
+    def device_alarms(self) -> dict:
+        """Alarms the inverter / battery / chargers report themselves (found on the power-flow sensors' integration)."""
+        from .const import FLOW_DETAIL_KEYS  # noqa: PLC0415
+        c = self.conf
+        src = list(self.mapping.all_entities()) + [c.get(k) for k in FLOW_DETAIL_KEYS if c.get(k)] + _list(c.get(CONF_GRID_STATUS))
+        try:
+            return self._dev_alarms.read([e for e in src if e], _list(c.get("device_alarms")))
+        except Exception as err:  # noqa: BLE001 - never break the power flow over this
+            _LOGGER.debug("device alarms: %s", err)
+            return {"watched": 0, "active": []}
+
     def snapshot(self, history: bool = False) -> dict:
         c = self.conf
         snap: dict[str, Any] = {
@@ -563,6 +576,7 @@ class EnergyController:
                 "wind_speed": self.conf.get("wind_speed"), "wind_gust": self.conf.get("wind_gust"), "wind_direction": self.conf.get("wind_direction"),
             },
             "flow_info_edit": bool(c.get("flow_info_clients_edit")),
+            "device_alarms": self.device_alarms(),
             "features": {
                 "battery": bool(c.get(CONF_BATTERY_POWER) or c.get(CONF_BATTERY_SOC)),
                 "soc": bool(c.get(CONF_BATTERY_SOC)),

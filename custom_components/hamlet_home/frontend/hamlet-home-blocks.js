@@ -107,12 +107,16 @@ svg.lines .flow.mix.on { animation-name: run6; }
 .modepop button { font: inherit; font-size: 14px; text-align: left; padding: 8px 10px; border-radius: 8px; border: 0; background: transparent; color: var(--primary-text-color); cursor: pointer; }
 .modepop button:hover { background: color-mix(in srgb, var(--accent) 10%, transparent); }
 .modepop button[aria-pressed="true"] { background: var(--accent); color: #fff; }
+/* the inverter / battery reports an alarm: red (or amber) outline, and the inverter shows what it is */
+.box.al, .inv.al { border-color: var(--alc); animation: alglow 2s ease-in-out infinite; }
+.inv.al .st { color: var(--alc); font-weight: 600; }
+@keyframes alglow { 0%, 100% { box-shadow: 0 0 0 1px var(--alc); } 50% { box-shadow: 0 0 0 4px color-mix(in srgb, var(--alc) 35%, transparent); } }
 /* battery level */
 .lvl { margin: 6px 12px 2px; height: 10px; border-radius: 5px; background: color-mix(in srgb, var(--c-batt) 15%, transparent); overflow: hidden; position: relative; }
 .lvl i { position: absolute; inset: 0 auto 0 0; background: var(--c-batt); border-radius: 5px; transition: width .8s ease; }
 .lvl.chg i { background-image: repeating-linear-gradient(-45deg, rgba(255,255,255,.28) 0 6px, transparent 6px 12px); background-size: 34px 34px; animation: stripes 1.2s linear infinite; }
 @keyframes stripes { to { background-position: 34px 0; } }
-@media (prefers-reduced-motion: reduce) { svg.lines .flow.on, .inv.busy .top::after, .lvl.chg i { animation: none; } svg.lines .flow.on { stroke-dasharray: none; opacity: .6; } }
+@media (prefers-reduced-motion: reduce) { svg.lines .flow.on, .inv.busy .top::after, .lvl.chg i, .box.al, .inv.al { animation: none; } svg.lines .flow.on { stroke-dasharray: none; opacity: .6; } }
 /* phone / narrow card: two columns with a bus line down the middle (set from the card's own width) */
 .wrap.m { --gap: 10px; }
 .wrap.m .row { display: grid; grid-template-columns: 1fr 30px 1fr; grid-auto-flow: row dense; gap: 10px 0; }
@@ -320,7 +324,18 @@ class HamletHomeBlocks extends HTMLElement {
     const derived = down ? (inv !== null && inv > 20 ? "Inverting (off grid)" : "Off grid")
       : inv === null ? "Inverter" : inv > 20 ? "Inverting" : inv < -20 ? "Charging" : "Passthru";
     this._set("inv-w", inv !== null ? `${Math.abs(Math.round(inv))} W` : "");
-    this._set("inv-st", esc(stTxt && typeof stTxt === "string" && !/^\d/.test(stTxt) ? stTxt : derived));
+    const al = d.alarms || [];
+    const invAl = al.filter((a) => a.kind === "inverter");
+    this._set("inv-st", invAl.length ? `⚠ ${esc(invAl.map((a) => a.name.replace(/\s*alarm$/i, "")).join(", "))}`
+      : esc(stTxt && typeof stTxt === "string" && !/^\d/.test(stTxt) ? stTxt : derived));
+    const mark = (el, list) => {
+      if (!el) return;
+      el.classList.toggle("al", list.length > 0);
+      if (list.length) el.style.setProperty("--alc", list.every((a) => a.level === "warning") ? "#eda100" : "#e34948");
+    };
+    mark(this.shadowRoot.getElementById("inv"), invAl);
+    mark(this.shadowRoot.getElementById("b-batt"), al.filter((a) => a.kind === "battery"));
+    mark(this.shadowRoot.getElementById("b-pvdc"), al.filter((a) => a.kind === "charger"));
     this.shadowRoot.getElementById("inv")?.classList.toggle("busy", inv !== null && Math.abs(inv) > 20);
     this._renderMode(E.inverter_mode);
 

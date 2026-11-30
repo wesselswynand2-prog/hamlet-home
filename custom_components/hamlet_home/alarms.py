@@ -28,6 +28,8 @@ PRESETS: dict[str, dict[str, Any]] = {
                   "help": "The booster pump was stopped by its dry-run / no-water protection."},
     "inverter_fault": {"name": "Inverter fault", "unit": "", "value": None, "minutes": 0, "level": "critical", "needs": "inverter_state",
                        "help": "The inverter reports a fault, alarm or overload."},
+    "device_alarm": {"name": "Inverter / battery alarm", "unit": "", "value": None, "minutes": 0, "level": "critical", "needs": "device_alarms",
+                     "help": "Any alarm or warning the inverter, battery or solar chargers report themselves – low battery, overload, high temperature, BMS errors. Found by themselves on their sensors."},
     "tank_low": {"name": "Water tank low", "unit": "%", "value": 30, "minutes": 2, "level": "warning", "needs": "tank",
                  "help": "The water tank is below this level."},
     "borehole_long": {"name": "Borehole running too long", "unit": "", "value": None, "minutes": 0, "level": "warning", "needs": "borehole",
@@ -108,6 +110,15 @@ def validate_rules(rules: list) -> list[dict]:
     return [validate_rule(r) for r in rules]
 
 
+def level(rule: dict, ctx: dict) -> str:
+    """The pop-up colour: fixed per alarm, except inverter / battery alarms that only report a warning."""
+    if rule["type"] == "device_alarm":
+        act = (ctx.get("device_alarms") or {}).get("active") or []
+        if act and all(a.get("level") == "warning" for a in act):
+            return "warning"
+    return PRESETS[rule["type"]]["level"]
+
+
 def check(rule: dict, ctx: dict) -> tuple[bool | None, str]:
     """True = condition met now, False = fine, None = can't tell (sensor missing). Plus the reading for the message.
 
@@ -160,6 +171,12 @@ def check(rule: dict, ctx: dict) -> tuple[bool | None, str]:
         if not s:
             return None, ""
         return bool(FAULT.search(s)), f"Inverter state: {s}"
+    if t == "device_alarm":
+        da = ctx.get("device_alarms")
+        if not da or not da.get("watched"):
+            return None, ""
+        from .device_alarms import describe  # noqa: PLC0415
+        return bool(da["active"]), describe(da["active"])
     if t == "tank_low":
         lv = ctx.get("tank")
         if lv is None:

@@ -2,10 +2,11 @@
 const DOMAIN = "hamlet_home";
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const ICON = { battery_current: "mdi:current-dc", battery_power: "mdi:battery-alert-variant", load_high: "mdi:home-lightning-bolt", soc_low: "mdi:battery-low",
-  grid_down: "mdi:transmission-tower-off", geyser_cold: "mdi:water-boiler-alert", pump_trip: "mdi:pump-off", inverter_fault: "mdi:alert-octagon", sensor: "mdi:bell-cog" };
+  grid_down: "mdi:transmission-tower-off", geyser_cold: "mdi:water-boiler-alert", pump_trip: "mdi:pump-off", inverter_fault: "mdi:alert-octagon", device_alarm: "mdi:battery-alert", tank_low: "mdi:water-alert", borehole_long: "mdi:water-pump-off", sensor: "mdi:bell-cog" };
 const NEEDS = { battery_current: "a battery current sensor (Configure → Power flow details)", battery_power: "a battery power sensor", load_high: "a house load sensor",
   soc_low: "a battery % sensor", grid_down: "grid power or a grid status sensor", geyser_cold: "Hamlet Geyser with a temperature sensor",
-  pump_trip: "the booster pump set up", inverter_fault: "an inverter state sensor (Configure → Power flow details)" };
+  pump_trip: "the booster pump set up", inverter_fault: "an inverter state sensor (Configure → Power flow details)",
+  device_alarm: "alarm sensors on the inverter or battery (found by themselves, or add them in Configure → Power flow details)" };
 const OPS = [["above", "is above"], ["below", "is below"], ["on", "turns on"], ["off", "turns off"], ["equals", "equals"]];
 const LEVEL = { critical: ["#e34948", "Critical"], warning: ["#eda100", "Warning"], info: ["#2a78d6", "Info"] };
 const ago = (iso) => { if (!iso) return ""; const m = Math.round((Date.now() - new Date(iso)) / 60000); return m < 1 ? "just now" : m < 60 ? `${m} min ago` : m < 1440 ? `${Math.round(m / 60)} h ago` : new Date(iso).toLocaleDateString(); };

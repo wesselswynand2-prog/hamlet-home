@@ -55,7 +55,9 @@ async def test_alarm_fires_pops_up_and_clears(enable_custom_integrations, hass: 
     entry, *_ = await _water_entry(hass)
     a = hass.data[DOMAIN]["alarms"]
     pushes = async_mock_service(hass, "notify", "mobile_app_test")
-    assert {r["type"] for r in a.rules} >= {"load_high", "soc_low", "grid_down"} and not any(r["enabled"] for r in a.rules)
+    assert {r["type"] for r in a.rules} >= {"load_high", "soc_low", "grid_down", "device_alarm"}
+    # only the inverter / battery's own alarms are on from the start
+    assert [r["type"] for r in a.rules if r["enabled"]] == ["device_alarm"]
     ws = await hass_ws_client(hass)
     await ws.send_json({"id": 1, "type": f"{DOMAIN}/alarms"})
     full = (await ws.receive_json())["result"]
@@ -84,3 +86,74 @@ async def test_alarm_fires_pops_up_and_clears(enable_custom_integrations, hass: 
     st["since"] -= timedelta(minutes=6)
     await a.async_evaluate()
     assert [x["name"] for x in a.snapshot()["active"]] == ["Too much load"]
+
+
+def test_device_alarm_states():
+    from custom_components.hamlet_home import device_alarms as da
+    assert [da.status(v) for v in ("ok", "OK", "0", "No alarm", "No error", "unavailable", "Normal")] == [None] * 7
+    assert [da.status(v) for v in ("1", "Warning", "2", "Alarm", "Overload")] == ["warning", "warning", "alarm", "alarm", "alarm"]
+    assert da.status("on", "binary_sensor") == "alarm" and da.status("off", "binary_sensor") is None
+    assert da._is_alarm_entity("sensor.vebus_overload_alarm", "Overload alarm", None, "sensor")
+    assert not da._is_alarm_entity("sensor.vebus_grid_lost_alarm", "Grid lost alarm", None, "sensor")     # Grid power off covers that
+    assert not da._is_alarm_entity("sensor.low_battery_alarm_voltage", "Low battery alarm voltage", "V", "sensor")
+    assert da.kind("Pylontech battery low voltage") == "battery" and da.kind("SmartSolar MPPT error") == "charger" and da.kind("MultiPlus overload") == "inverter"
+
+
+async def test_inverter_and_battery_alarms_pop_up(enable_custom_integrations, hass: HomeAssistant, hass_ws_client, hass_admin_user):
+    from homeassistant.helpers import device_registry as dr
+    from homeassistant.helpers import entity_registry as er
+    from pytest_homeassistant_custom_component.common import MockConfigEntry
+    gx = MockConfigEntry(domain="victron", title="GX")
+    gx.add_to_hass(hass)
+    dev_reg, ent_reg = dr.async_get(hass), er.async_get(hass)
+    batt_dev = dev_reg.async_get_or_create(config_entry_id=gx.entry_id, identifiers={("victron", "bms")}, name="Pylontech Battery")
+    inv_dev = dev_reg.async_get_or_create(config_entry_id=gx.entry_id, identifiers={("victron", "vebus")}, name="MultiPlus-II")
+
+    def reg(eid, dev, state, attrs=None):
+        dom, obj = eid.split(".")
+        ent_reg.async_get_or_create(dom, "victron", obj, config_entry=gx, device_id=dev.id if dev else None, suggested_object_id=obj)
+        hass.states.async_set(eid, state, attrs or {})
+
+    reg("sensor.load", inv_dev, "500", {"unit_of_measurement": "W"})      # the power-flow load sensor comes from the GX
+    entry, *_ = await _water_entry(hass)
+    reg("sensor.pylontech_battery_low_voltage_alarm", batt_dev, "ok", {"friendly_name": "Pylontech Battery Low voltage alarm"})
+    reg("sensor.pylontech_battery_low_voltage_alarm_level", batt_dev, "46", {"unit_of_measurement": "V"})   # a setting – not watched
+    reg("sensor.multiplus_ii_overload_alarm", inv_dev, "0", {"friendly_name": "MultiPlus-II Overload alarm"})
+    reg("binary_sensor.multiplus_ii_high_temperature_alarm", inv_dev, "off", {"friendly_name": "MultiPlus-II High temperature alarm"})
+    hass.states.async_set("sensor.someone_elses_alarm", "on")                # not on the GX: ignored
+    await hass.async_block_till_done()
+    ctl, a = hass.data[DOMAIN]["controller"], hass.data[DOMAIN]["alarms"]
+    da = ctl.device_alarms()
+    assert da == {"watched": 3, "active": []}
+    pushes = async_mock_service(hass, "notify", "mobile_app_test")
+    a.targets = ["mobile_app_test"]
+    await a.async_evaluate()
+    assert a.snapshot()["active"] == []
+
+    # the battery warns: amber pop-up, and the power flow shows it on the battery
+    hass.states.async_set("sensor.pylontech_battery_low_voltage_alarm", "1", {"friendly_name": "Pylontech Battery Low voltage alarm"})
+    await hass.async_block_till_done()
+    await a.async_evaluate()
+    act = a.snapshot()["active"]
+    assert len(act) == 1 and act[0]["name"] == "Inverter / battery alarm" and act[0]["level"] == "warning"
+    assert act[0]["text"] == "Pylontech Battery: Low voltage alarm – warning"
+    snap = ctl.snapshot()["device_alarms"]["active"]
+    assert snap == [{"entity_id": "sensor.pylontech_battery_low_voltage_alarm", "name": "Low voltage alarm", "device": "Pylontech Battery",
+                     "kind": "battery", "level": "warning", "state": "1"}]
+    a.acknowledge(None)
+
+    # the inverter overheats as well: pops up again, now red
+    hass.states.async_set("binary_sensor.multiplus_ii_high_temperature_alarm", "on", {"friendly_name": "MultiPlus-II High temperature alarm"})
+    await hass.async_block_till_done()
+    await a.async_evaluate()
+    act = a.snapshot()["active"][0]
+    assert not act["acked"] and act["level"] == "critical" and "MultiPlus-II: High temperature alarm – alarm" in act["text"]
+    assert len(pushes) == 2 and pushes[-1].data["title"].startswith("⚠️")
+    assert {x["kind"] for x in ctl.device_alarms()["active"]} == {"battery", "inverter"}
+
+    # all clear
+    hass.states.async_set("sensor.pylontech_battery_low_voltage_alarm", "ok")
+    hass.states.async_set("binary_sensor.multiplus_ii_high_temperature_alarm", "off")
+    await hass.async_block_till_done()
+    await a.async_evaluate()
+    assert a.snapshot()["active"] == [] and ctl.device_alarms()["active"] == []

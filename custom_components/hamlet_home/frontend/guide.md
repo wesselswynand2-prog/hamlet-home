@@ -277,7 +277,8 @@ During a power outage, devices without power show **No power**. The pool pump, b
 Tap the **bell** at the top right to set up alarms. When an alarm goes off, a red pop-up appears on whatever page you have open, the bell rings and shows a red dot, Home Assistant shows a notification, and the phones you tick get a push message.
 
 - **Switch on** the alarms you want and set the limit and for how long, for example *Too much load – above 7000 W for 2 min*.
-- Ready-made alarms: battery current or power too high, too much load, battery low, grid power off, geyser not hot enough by a certain time, booster pump tripped, inverter fault.
+- **Inverter / battery alarm** is on from the start: anything the inverter, battery (BMS) or solar chargers report themselves – low battery, overload, high temperature, BMS errors. It also shows as a red (alarm) or amber (warning) strip at the top of the Power flow, and the inverter or battery block glows in that colour until it clears. If another alarm comes on while one is showing, it pops up again.
+- Other ready-made alarms: battery current or power too high, too much load, battery low, grid power off, geyser not hot enough by a certain time, booster pump tripped, inverter fault.
 - **+ Add an alarm** adds another one, or **Own alarm** for any sensor or switch (above, below, on, off or equals), for example *fridge temperature above 8 °C for 15 min*.
 - **Send to phones:** tick the phones (they appear once the Home Assistant app is installed and logged in), then **Send a test**.
 - Tap **OK, seen** to close the pop-up. The alarm stays on the bell until the problem clears by itself.

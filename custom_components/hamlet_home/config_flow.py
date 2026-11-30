@@ -203,9 +203,12 @@ class HamletHomeOptionsFlow(OptionsFlow):
         from .const import FLOW_DETAIL_KEYS  # noqa: PLC0415
         any_sensor = selector.EntitySelector(selector.EntitySelectorConfig(domain=["sensor", "input_number", "input_select"]))
         mode_sel = selector.EntitySelector(selector.EntitySelectorConfig(domain=["select", "input_select"]))
-        schema = vol.Schema({vol.Optional(k): (mode_sel if k == "inverter_mode" else any_sensor) for k in FLOW_DETAIL_KEYS})
+        schema = vol.Schema({
+            **{vol.Optional(k): (mode_sel if k == "inverter_mode" else any_sensor) for k in FLOW_DETAIL_KEYS},
+            vol.Optional("device_alarms"): selector.EntitySelector(selector.EntitySelectorConfig(domain=["sensor", "binary_sensor"], multiple=True)),
+        })
         if user_input is not None:
-            self._data.update({k: None for k in FLOW_DETAIL_KEYS})
+            self._data.update({k: None for k in (*FLOW_DETAIL_KEYS, "device_alarms")})
             self._data.update(user_input)
             return self._save()
         return self.async_show_form(step_id="details", data_schema=self.add_suggested_values_to_schema(schema, self._current))

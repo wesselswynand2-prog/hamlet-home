@@ -128,7 +128,7 @@
       },
       "details": {
         "title": "Power flow details",
-        "description": "Optional readings shown in the Blocks power flow, like the Victron VRM dashboard.",
+        "description": "Optional readings shown in the Blocks power flow, like the Victron VRM dashboard. Alarms the inverter and battery report pop up on the power flow.",
         "data": {
           "grid_voltage": "Grid voltage (AC-in L1)",
           "grid_current": "Grid current (AC-in L1)",
@@ -136,7 +136,8 @@
           "battery_current": "Battery current",
           "battery_temp": "Battery temperature",
           "inverter_state": "Inverter state (e.g. VE.Bus state)",
-          "inverter_mode": "Inverter mode (e.g. Victron Inverter Mode: On, Off, Charger only, Inverter only) – shown on the inverter block; tap it to change"
+          "inverter_mode": "Inverter mode (e.g. Victron Inverter Mode: On, Off, Charger only, Inverter only) – shown on the inverter block; tap it to change",
+          "device_alarms": "Extra alarm sensors (inverter and battery alarms like Low battery, Overload, High temperature are found by themselves – add any it misses)"
         }
       }
     },

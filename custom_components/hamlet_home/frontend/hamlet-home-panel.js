@@ -59,6 +59,13 @@ const STYLE = `
 .bdot { position: absolute; top: 2px; right: 2px; min-width: 10px; height: 10px; padding: 0 3px; border-radius: 999px; background: #e34948; color: #fff; font-size: 9px; line-height: 10px; font-weight: 700; text-align: center; }
 .bell.ringing ha-icon { animation: ring 1.2s ease-in-out infinite; transform-origin: 50% 10%; }
 @keyframes ring { 0%, 50%, 100% { transform: rotate(0); } 10%, 30% { transform: rotate(14deg); } 20%, 40% { transform: rotate(-14deg); } }
+#devalarm { display: grid; gap: 6px; margin: -4px 0 12px; }
+.dva { display: flex; align-items: center; gap: 10px; padding: 9px 12px; border-radius: 10px; border: 1px solid var(--dvc); background: color-mix(in srgb, var(--dvc) 14%, var(--card)); font-size: 14px; animation: dvpulse 2s ease-in-out infinite; }
+.dva ha-icon { color: var(--dvc); --mdc-icon-size: 22px; flex: none; }
+.dva b { font-weight: 600; } .dva .dvt { flex: 1; min-width: 0; } .dva .dvs { color: var(--muted); font-size: 12px; }
+.dva .dvl { font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: .06em; color: #fff; background: var(--dvc); padding: 2px 8px; border-radius: 999px; flex: none; }
+@keyframes dvpulse { 0%, 100% { box-shadow: 0 0 0 0 transparent; } 50% { box-shadow: 0 0 0 4px color-mix(in srgb, var(--dvc) 25%, transparent); } }
+@media (prefers-reduced-motion: reduce) { .dva { animation: none; } }
 .apop { position: fixed; inset: 0; z-index: 50; background: rgba(0,0,0,.45); display: flex; align-items: center; justify-content: center; padding: 16px; }
 .apop[hidden] { display: none; }
 .apbox { background: var(--card); color: var(--primary-text-color); width: min(440px, 100%); border-radius: 16px; padding: 18px; box-shadow: 0 16px 48px rgba(0,0,0,.35); border-top: 6px solid #e34948; animation: pop .25s ease-out; }
@@ -508,7 +515,7 @@ class HamletHomePanel extends HTMLElement {
     this._main.innerHTML = `
       <div class="card note" id="note" hidden style="grid-column:1/-1"></div>
       <div id="updbar" style="display:contents"></div>
-      <section class="card s7" id="flowcard"><h2>Power flow <span class="sub"><span id="flowsub"></span><span class="seg" id="fstyleseg"><button data-fstyle="blocks">Blocks</button><button data-fstyle="circles">Circles</button><button data-fstyle="scene">Scene</button></span></span></h2><div id="flow"></div><div id="flowinfo"></div></section>
+      <section class="card s7" id="flowcard"><h2>Power flow <span class="sub"><span id="flowsub"></span><span class="seg" id="fstyleseg"><button data-fstyle="blocks">Blocks</button><button data-fstyle="circles">Circles</button><button data-fstyle="scene">Scene</button></span></span></h2><div id="devalarm" hidden></div><div id="flow"></div><div id="flowinfo"></div></section>
       <section class="card s5" id="todaycard"><h2>Today <span class="sub" id="todaysub"></span></h2><div id="batt"></div><div id="today"></div><div id="battset"></div></section>
       <div id="solfc" style="display:contents"></div>
       <section class="card" id="prio" hidden><h2>Solar priority <span class="sub" id="priosub"></span></h2><div id="priobody"></div></section>
@@ -724,7 +731,7 @@ class HamletHomePanel extends HTMLElement {
     if (!el) { box.innerHTML = ""; this._flowBuilt = null; el = document.createElement("hamlet-home-blocks"); box.appendChild(el); }
     el.hass = this._hass;
     const s = this._snap;
-    el.data = { live: s.live, features: s.features, extras: s.extras, battery: s.battery, flow_entities: s.flow_entities, rows: this._rows?.today };
+    el.data = { live: s.live, features: s.features, extras: s.extras, battery: s.battery, flow_entities: s.flow_entities, rows: this._rows?.today, alarms: s.device_alarms?.active || [] };
   }
 
   // "Scene": the house drawn as a picture, with the same live readings
@@ -742,7 +749,22 @@ class HamletHomePanel extends HTMLElement {
     el.data = { live: s.live, features: s.features, extras: s.extras, battery: s.battery, entities: s.flow_entities, geysers: s.geysers };
   }
 
+  // alarms the inverter / battery report themselves: a strip over the power flow while they are on
+  _renderDevAlarms() {
+    const el = this.shadowRoot.getElementById("devalarm"); if (!el) return;
+    const act = this._snap?.device_alarms?.active || [];
+    el.hidden = !act.length;
+    const icon = { battery: "mdi:battery-alert-variant", charger: "mdi:solar-power-variant", inverter: "mdi:alert-octagon" };
+    const html = act.map((a) => {
+      const c = a.level === "warning" ? "#eda100" : "#e34948";
+      const st = /^(on|1|2|alarm|warning)$/i.test(a.state) ? "" : `<div class="dvs">${esc(a.state)}</div>`;
+      return `<div class="dva" style="--dvc:${c}" role="alert"><ha-icon icon="${icon[a.kind] || icon.inverter}"></ha-icon><div class="dvt"><b>${esc(a.device || a.kind[0].toUpperCase() + a.kind.slice(1))}</b> · ${esc(a.name)}${st}</div><span class="dvl">${a.level === "warning" ? "Warning" : "Alarm"}</span></div>`;
+    }).join("");
+    if (this._dvHtml !== html) { this._dvHtml = html; el.innerHTML = html; }
+  }
+
   _renderFlow() {
+    this._renderDevAlarms();
     const style = this._flowStyle();
     if (style === "scene") {
       const fc = this.shadowRoot.getElementById("flowcard"), tc = this.shadowRoot.getElementById("todaycard");

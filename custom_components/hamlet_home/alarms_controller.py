@@ -18,7 +18,9 @@ from .const import DOMAIN
 
 _LOGGER = logging.getLogger(__name__)
 TICK = timedelta(seconds=15)
-DEFAULT_TYPES = ("battery_current", "battery_power", "load_high", "soc_low", "grid_down", "geyser_cold", "pump_trip", "inverter_fault")
+DEFAULT_TYPES = ("device_alarm", "battery_current", "battery_power", "load_high", "soc_low", "grid_down", "geyser_cold", "pump_trip", "inverter_fault")
+# alarms added in a later version: put in once for existing installs, switched on (the client can switch them off)
+ADDED_ON = ("device_alarm",)
 
 
 class AlarmsController:
@@ -40,8 +42,16 @@ class AlarmsController:
             self.rules = []
             for t in DEFAULT_TYPES:
                 r = al.new_rule(t)
-                r["enabled"] = False
+                r["enabled"] = t in ADDED_ON
                 self.rules.append(r)
+        added = set(data.get("added", []))
+        for t in ADDED_ON:
+            if t not in added and not any(r["type"] == t for r in self.rules):
+                self.rules.insert(0, al.new_rule(t))
+        if set(ADDED_ON) - added:
+            self._added = sorted(set(ADDED_ON) | added)
+            self.store.async_delay_save(self._data, 2)
+        self._added = sorted(set(ADDED_ON) | added)
         self.targets = list(data.get("targets", []))
         self.history = list(data.get("history", []))[-50:]
         self._unsub = async_track_time_interval(self.hass, self._tick, TICK)
@@ -53,7 +63,7 @@ class AlarmsController:
         await self.store.async_save(self._data())
 
     def _data(self) -> dict:
-        return {"rules": self.rules, "targets": self.targets, "history": self.history[-50:]}
+        return {"rules": self.rules, "targets": self.targets, "history": self.history[-50:], "added": getattr(self, "_added", list(ADDED_ON))}
 
     def _save(self) -> None:
         self.store.async_delay_save(self._data, 2)
@@ -96,9 +106,16 @@ class AlarmsController:
             "tank": (water.live.get("tank") if hasattr(water, "live") else None),
             "borehole_long": (water.live.get("borehole_long") if hasattr(water, "live") and (water.settings.get("borehole_entity") or water.settings.get("borehole_switch")) and water.settings.get("tank_size_l") else None),
             "borehole_min": (water.live.get("borehole_min") if hasattr(water, "live") else None),
+            "device_alarms": self._device_alarms(ctl),
             "minutes_now": now.hour * 60 + now.minute,
             "states": states,
         }
+
+    @staticmethod
+    def _device_alarms(ctl) -> dict | None:
+        if ctl is None or not hasattr(ctl, "device_alarms"):
+            return None
+        return ctl.device_alarms()
 
     def available(self, ctx: dict) -> dict[str, bool]:
         return {
@@ -106,7 +123,8 @@ class AlarmsController:
             "load_high": ctx["load"] is not None, "soc_low": ctx["soc"] is not None,
             "grid_down": ctx["grid_available"] is not None, "geyser_cold": any(g["temp"] is not None for g in ctx["geysers"]),
             "pump_trip": ctx["pump_tripped"] is not None, "inverter_fault": ctx["inverter_state"] is not None, "sensor": True,
-            "tank_low": ctx["tank"] is not None, "borehole_long": ctx["borehole_long"] is not None,
+            "tank_low": ctx["tank"] is not None,
+            "device_alarm": bool((ctx.get("device_alarms") or {}).get("watched")), "borehole_long": ctx["borehole_long"] is not None,
         }
 
     # ------------------------------------------------------------ checking
@@ -132,8 +150,14 @@ class AlarmsController:
                 hit, text = None, ""
             if hit:
                 st["since"] = st["since"] or now
+                grew = r["type"] == "device_alarm" and st["active"] and self._new_parts(st.get("text", ""), text)
                 st["text"] = text
-                if not st["active"] and (now - st["since"]).total_seconds() >= r["minutes"] * 60:
+                st["level"] = al.level(r, ctx)
+                if grew:   # another alarm came on while this one was showing: pop up again
+                    st.update(acked=False, at=now)
+                    await self._fire(r, st)
+                    changed = True
+                elif not st["active"] and (now - st["since"]).total_seconds() >= r["minutes"] * 60:
                     st.update(active=True, acked=False, at=now)
                     await self._fire(r, st)
                     changed = True
@@ -146,8 +170,12 @@ class AlarmsController:
             self._save()
             self._notify()
 
+    @staticmethod
+    def _new_parts(old: str, new: str) -> bool:
+        return bool(set(new.split(" · ")) - set(old.split(" · ")))
+
     async def _fire(self, r: dict, st: dict) -> None:
-        level = al.PRESETS[r["type"]]["level"]
+        level = st.get("level") or al.PRESETS[r["type"]]["level"]
         title = f"⚠️ {r['name']}" if level == "critical" else r["name"]
         msg = st["text"] or r["name"]
         self.history.append({"id": r["id"], "name": r["name"], "text": msg, "level": level, "at": st["at"].isoformat(), "cleared": None})
@@ -206,7 +234,7 @@ class AlarmsController:
         for r in self.rules:
             st = self.state.get(r["id"])
             if st and st["active"]:
-                active.append({"id": r["id"], "name": r["name"], "text": st["text"], "level": al.PRESETS[r["type"]]["level"],
+                active.append({"id": r["id"], "name": r["name"], "text": st["text"], "level": st.get("level") or al.PRESETS[r["type"]]["level"],
                                "since": st["at"].isoformat() if st["at"] else None, "acked": st["acked"]})
         out: dict[str, Any] = {"active": active}
         if full:
