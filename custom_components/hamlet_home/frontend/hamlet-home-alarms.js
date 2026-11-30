@@ -12,6 +12,18 @@ const LEVEL = { critical: ["#e34948", "Critical"], warning: ["#eda100", "Warning
 const ago = (iso) => { if (!iso) return ""; const m = Math.round((Date.now() - new Date(iso)) / 60000); return m < 1 ? "just now" : m < 60 ? `${m} min ago` : m < 1440 ? `${Math.round(m / 60)} h ago` : new Date(iso).toLocaleDateString(); };
 const when = (iso) => (iso ? new Date(iso).toLocaleString([], { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }) : "");
 
+const KIND_ICON = { battery: "mdi:battery-alert-variant", charger: "mdi:solar-power-variant", inverter: "mdi:sine-wave" };
+const dayKey = (iso) => { const d = new Date(iso); return `${d.getFullYear()}-${d.getMonth()}-${d.getDate()}`; };
+const dayName = (iso) => {
+  const d = new Date(iso), t = new Date(), y = new Date(Date.now() - 86400000);
+  if (dayKey(iso) === dayKey(t.toISOString())) return "Today";
+  if (dayKey(iso) === dayKey(y.toISOString())) return "Yesterday";
+  return d.toLocaleDateString([], { weekday: "long", day: "numeric", month: "long", ...(d.getFullYear() !== t.getFullYear() ? { year: "numeric" } : {}) });
+};
+const hm = (iso) => new Date(iso).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+const lasted = (a, b) => { const m = Math.max(0, Math.round((new Date(b) - new Date(a)) / 60000));
+  return m < 1 ? "under a minute" : m < 60 ? `${m} min` : m < 1440 ? `${Math.floor(m / 60)} h ${m % 60 ? `${m % 60} min` : ""}`.trim() : `${Math.floor(m / 1440)} d ${Math.round((m % 1440) / 60)} h`; };
+
 const STYLE = `
 :host { display: contents; }
 * { box-sizing: border-box; }
@@ -52,6 +64,22 @@ h2 .sub { margin-left: auto; font-size: 12px; color: var(--muted); font-weight: 
 .bar { position: sticky; bottom: 0; display: flex; gap: 8px; justify-content: flex-end; align-items: center; flex-wrap: wrap; background: var(--card); border-top: 1px solid var(--line); padding-top: 10px; margin-top: 8px; }
 .msg { font-size: 13px; color: var(--muted); } .msg.err { color: var(--c-bad, #e34948); } .msg.ok { color: #19a974; }
 .tg { display: flex; align-items: center; gap: 10px; padding: 6px 0; font-size: 14px; }
+.logbar { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; margin-bottom: 12px; }
+.chip { font: inherit; font-size: 13px; padding: 5px 12px; border-radius: 999px; border: 1px solid var(--line); background: transparent; color: var(--primary-text-color); cursor: pointer; }
+.chip[aria-pressed="true"] { background: var(--accent, #1e9be4); border-color: transparent; color: #fff; }
+.logbar select { font: inherit; font-size: 13px; padding: 5px 8px; border-radius: 999px; border: 1px solid var(--line); background: transparent; color: var(--primary-text-color); margin-left: auto; max-width: 100%; }
+.logsum { display: flex; gap: 10px; flex-wrap: wrap; margin-bottom: 12px; }
+.logsum div { flex: 1 1 120px; border: 1px solid var(--line); border-radius: 10px; padding: 8px 12px; }
+.logsum b { display: block; font-size: 22px; font-weight: 500; font-variant-numeric: tabular-nums; } .logsum span { font-size: 12px; color: var(--muted); }
+.logday { font-size: 12px; font-weight: 600; letter-spacing: .04em; text-transform: uppercase; color: var(--muted); margin: 14px 0 6px; }
+.logrow { display: grid; grid-template-columns: minmax(150px, auto) 22px 1fr auto; gap: 10px; align-items: center; padding: 8px 0; border-top: 1px solid var(--line); font-size: 14px; }
+.logrow .tm { font-variant-numeric: tabular-nums; color: var(--muted); font-size: 13px; white-space: nowrap; }
+.logrow ha-icon { --mdc-icon-size: 20px; color: var(--lc); }
+.logrow .what { min-width: 0; } .logrow .what .muted { font-size: 12px; display: block; }
+.logrow .dur { font-size: 12px; color: var(--muted); text-align: right; white-space: nowrap; }
+.logrow .dur b { color: var(--lc); font-weight: 600; }
+.logrow .lv { display: inline-block; font-size: 10px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: #fff; background: var(--lc); border-radius: 999px; padding: 1px 7px; margin-left: 6px; vertical-align: 1px; }
+@media (max-width: 520px) { .logrow { grid-template-columns: 22px 1fr; } .logrow .tm { grid-column: 2; order: 3; } .logrow ha-icon { grid-row: span 3; } .logrow .dur { grid-column: 2; text-align: left; order: 4; } }
 .hist { font-size: 13px; display: grid; gap: 6px; }
 .hist div { display: flex; gap: 8px; } .hist i { width: 8px; height: 8px; border-radius: 50%; margin-top: 6px; flex: none; }
 select.add { font: inherit; padding: 7px 10px; border-radius: 10px; border: 1px solid var(--line); background: var(--card); color: var(--primary-text-color); }
@@ -60,7 +88,53 @@ select.add { font: inherit; padding: 7px 10px; border-radius: 10px; border: 1px 
 class HamletHomeAlarms extends HTMLElement {
   constructor() { super(); this.attachShadow({ mode: "open" }); }
   set hass(h) { const first = !this._hass; this._hass = h; if (first) this._load(); }
-  update(s) { if (s?.alarms && this._d) { this._d.active = s.alarms.active; this._renderActive(); } }
+  update(s) {
+    if (!s?.alarms || !this._d) return;
+    this._d.active = s.alarms.active; this._renderActive();
+    // the log changes with the inverter / battery alarms: fetch it again now and then while this page is open
+    const sig = JSON.stringify(s.device_alarms?.active?.map((a) => a.entity_id + a.level) || []);
+    if (sig !== this._logSig || Date.now() - (this._logAt || 0) > 60000) { this._logSig = sig; this._refreshLog(); }
+  }
+
+  async _refreshLog() {
+    this._logAt = Date.now();
+    try { const d = await this._hass.callWS({ type: `${DOMAIN}/alarms` }); this._d.dev_log = d.dev_log; this._d.dev_watched = d.dev_watched; this._d.history = d.history; this._renderLog(); }
+    catch (e) { /* keeps the last one */ }
+  }
+
+  // inverter / battery alarm log: each alarm on its own line, by day, with how long it lasted
+  _renderLog() {
+    const card = this.shadowRoot.getElementById("logcard"); if (!card) return;
+    const all = this._d.dev_log || [];
+    card.hidden = !all.length && !this._d.dev_watched;
+    if (card.hidden) return;
+    const days = this._logDays ?? 30, dev = this._logDev || "";
+    const from = days ? Date.now() - days * 86400000 : 0;
+    const devices = [...new Set(all.map((e) => e.device || e.kind))].sort();
+    const list = all.filter((e) => new Date(e.end || Date.now()) >= from && (!dev || (e.device || e.kind) === dev));
+    const count = {}; list.forEach((e) => { const k = `${e.device || e.kind} · ${e.name}`; count[k] = (count[k] || 0) + 1; });
+    const top = Object.entries(count).sort((a, b) => b[1] - a[1])[0];
+    const nAlarm = list.filter((e) => e.level === "alarm").length;
+    let lastDay = "", rows = "";
+    for (const e of list) {
+      const dk = dayKey(e.start);
+      if (dk !== lastDay) { rows += `<div class="logday">${esc(dayName(e.start))}</div>`; lastDay = dk; }
+      const c = e.level === "warning" ? "#eda100" : "#e34948";
+      const st = /^(on|1|2|alarm|warning)$/i.test(e.state) ? "" : `<span class="muted">${esc(e.state)}</span>`;
+      const endTxt = e.end ? `${dayKey(e.end) === dk ? hm(e.end) : `${new Date(e.end).toLocaleDateString([], { day: "numeric", month: "short" })} ${hm(e.end)}`}` : "";
+      rows += `<div class="logrow" style="--lc:${c}"><span class="tm">${hm(e.start)}${endTxt ? ` – ${esc(endTxt)}` : ""}</span><ha-icon icon="${KIND_ICON[e.kind] || KIND_ICON.inverter}"></ha-icon>
+        <span class="what"><b>${esc(e.device || e.kind)}</b> · ${esc(e.name)}<span class="lv">${e.level === "warning" ? "Warning" : "Alarm"}</span>${st}</span>
+        <span class="dur">${e.end ? `lasted ${esc(lasted(e.start, e.end))}` : `<b>still on</b> · ${esc(lasted(e.start, new Date().toISOString()))}`}</span></div>`;
+    }
+    card.querySelector("#logbody").innerHTML = `
+      <div class="logbar">${[[1, "24 h"], [7, "7 days"], [30, "30 days"], [0, "All"]].map(([d, t]) => `<button class="chip" data-a="logdays" data-d="${d}" aria-pressed="${d === days}">${t}</button>`).join("")}
+        ${devices.length > 1 ? `<select id="logdev" aria-label="Which device"><option value="">All devices</option>${devices.map((d) => `<option ${d === dev ? "selected" : ""}>${esc(d)}</option>`).join("")}</select>` : ""}</div>
+      ${list.length ? `<div class="logsum"><div><b>${list.length}</b><span>alarms and warnings</span></div><div><b>${nAlarm}</b><span>were alarms (red)</span></div>
+        ${top ? `<div style="flex-basis:220px"><b style="font-size:15px;line-height:1.9">${esc(top[0])}</b><span>most often · ${top[1]}×</span></div>` : ""}</div>${rows}`
+        : `<p class="muted" style="margin:0">${all.length ? "No alarms in this time. 👍" : `No inverter or battery alarms yet – ${this._d.dev_watched} alarm sensors are being watched.`}</p>`}`;
+  }
+
+  showLog() { this._wantLog = true; const c = this.shadowRoot.getElementById("logcard"); if (c && !c.hidden) { this._wantLog = false; c.scrollIntoView({ behavior: "smooth", block: "start" }); } }
 
   async _load() {
     try { this._d = await this._hass.callWS({ type: `${DOMAIN}/alarms` }); }
@@ -88,8 +162,11 @@ class HamletHomeAlarms extends HTMLElement {
         <p class="muted small">Alarms always pop up in this app and in Home Assistant's notifications. Critical alarms ring loudly on phones that allow it.</p>
         <h2 style="margin-top:18px"><ha-icon icon="mdi:history"></ha-icon>Recent</h2>
         <div class="hist">${d.history.length ? d.history.map((h) => `<div><i style="background:${(LEVEL[h.level] || LEVEL.info)[0]}"></i><span><b>${esc(h.name)}</b> · ${esc(when(h.at))}${h.cleared ? ` · cleared ${esc(when(h.cleared))}` : " · <b>still on</b>"}<br><span class="muted">${esc(h.text)}</span></span></div>`).join("") : `<span class="muted">No alarms yet.</span>`}</div>
-      </section>`;
+      </section>
+      <section class="card" id="logcard" hidden><h2><ha-icon icon="mdi:clipboard-text-clock-outline"></ha-icon>Inverter &amp; battery log <span class="sub">every alarm the inverter, battery and chargers reported · kept for a year</span></h2><div id="logbody"></div></section>`;
     this._renderRules();
+    this._renderLog();
+    if (this._wantLog) requestAnimationFrame(() => this.showLog());
     this._renderTargets();
     this._renderActive();
     const sr = this.shadowRoot;
@@ -128,6 +205,7 @@ class HamletHomeAlarms extends HTMLElement {
         case "soc_low": body = `Alarm when the battery is below ${val("%")} ${mins}`; break;
         case "grid_down": body = `Alarm when the grid has been off ${mins}`; break;
         case "pump_trip": body = `Alarm when the booster pump's dry-run protection stops it`; break;
+        case "device_alarm": body = `Alarm when the inverter, battery or a solar charger reports an alarm or warning itself${d.dev_watched ? ` <span class="muted">(${d.dev_watched} alarm sensors watched)</span>` : ""}`; break;
         case "inverter_fault": body = `Alarm when the inverter reports a fault, alarm or overload ${mins}`; break;
         case "geyser_cold": body = `Alarm when ${d.geysers.length > 1 ? `<select data-i="${i}" data-f="geyser"><option value="">any geyser</option>${d.geysers.map((g) => `<option value="${esc(g.entry_id)}" ${g.entry_id === r.geyser ? "selected" : ""}>${esc(g.name)}</option>`).join("")}</select>` : "the geyser"}
           is still below ${val("°C")} at <input type="time" data-i="${i}" data-f="time" value="${esc(r.time || "17:00")}" aria-label="Time"> or later`; break;
@@ -155,6 +233,7 @@ class HamletHomeAlarms extends HTMLElement {
 
   _input(ev, changed) {
     const t = ev.target;
+    if (t.id === "logdev") { if (changed) { this._logDev = t.value; this._renderLog(); } return; }
     if (t.id === "addtype" && changed && t.value) {
       const p = this._d.presets[t.value];
       this._rules.push({ id: "", type: t.value, enabled: true, name: p.name, value: p.value, minutes: p.minutes, time: p.time || "", entity: "", op: "above", geyser: "" });
@@ -177,6 +256,7 @@ class HamletHomeAlarms extends HTMLElement {
   async _click(ev) {
     const b = ev.target.closest("[data-a]"); if (!b) return;
     const a = b.dataset.a;
+    if (a === "logdays") { this._logDays = Number(b.dataset.d); return this._renderLog(); }
     if (a === "del") { this._rules.splice(Number(b.dataset.i), 1); this._renderRules(); return this._setDirty(); }
     if (a === "reset") { this._rules = JSON.parse(JSON.stringify(this._d.rules)); this._targets = [...this._d.targets]; this._renderRules(); this._renderTargets(); return this._setDirty(false); }
     if (a === "ackall") { await this._hass.callWS({ type: `${DOMAIN}/alarms_ack` }); this._d.active = (this._d.active || []).map((x) => ({ ...x, acked: true })); return this._renderActive(); }

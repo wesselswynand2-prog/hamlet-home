@@ -60,6 +60,7 @@ const STYLE = `
 .bell.ringing ha-icon { animation: ring 1.2s ease-in-out infinite; transform-origin: 50% 10%; }
 @keyframes ring { 0%, 50%, 100% { transform: rotate(0); } 10%, 30% { transform: rotate(14deg); } 20%, 40% { transform: rotate(-14deg); } }
 #devalarm { display: grid; gap: 6px; margin: -4px 0 12px; }
+.dva { cursor: pointer; } :host([embed]) .dva { cursor: default; }
 .dva { display: flex; align-items: center; gap: 10px; padding: 9px 12px; border-radius: 10px; border: 1px solid var(--dvc); background: color-mix(in srgb, var(--dvc) 14%, var(--card)); font-size: 14px; animation: dvpulse 2s ease-in-out infinite; }
 .dva ha-icon { color: var(--dvc); --mdc-icon-size: 22px; flex: none; }
 .dva b { font-weight: 600; } .dva .dvt { flex: 1; min-width: 0; } .dva .dvs { color: var(--muted); font-size: 12px; }
@@ -440,6 +441,13 @@ class HamletHomePanel extends HTMLElement {
     });
     root.getElementById("helpbtn").addEventListener("click", () => { this._tab = "help"; this._buildTab(); });
     root.getElementById("bellbtn").addEventListener("click", () => { this._tab = "alarms"; this._buildTab(); });
+    // tap an inverter / battery alarm on the power flow: open its log
+    root.addEventListener("click", (ev) => {
+      if (this._embed || !ev.target.closest?.("#devalarm")) return;
+      this._tab = "alarms"; this._buildTab();
+      const show = () => { const el = this.shadowRoot.querySelector("hamlet-home-alarms"); if (el?.showLog) el.showLog(); else setTimeout(show, 100); };
+      show();
+    });
     root.getElementById("apok").addEventListener("click", () => this._ackAlarms());
     root.getElementById("apopen").addEventListener("click", () => { this._ackAlarms(); this._tab = "alarms"; this._buildTab(); });
     root.getElementById("footbtn").addEventListener("click", () => { this._tab = "help"; this._buildTab(); window.scrollTo({ top: 0, behavior: "smooth" }); });
@@ -758,7 +766,7 @@ class HamletHomePanel extends HTMLElement {
     const html = act.map((a) => {
       const c = a.level === "warning" ? "#eda100" : "#e34948";
       const st = /^(on|1|2|alarm|warning)$/i.test(a.state) ? "" : `<div class="dvs">${esc(a.state)}</div>`;
-      return `<div class="dva" style="--dvc:${c}" role="alert"><ha-icon icon="${icon[a.kind] || icon.inverter}"></ha-icon><div class="dvt"><b>${esc(a.device || a.kind[0].toUpperCase() + a.kind.slice(1))}</b> · ${esc(a.name)}${st}</div><span class="dvl">${a.level === "warning" ? "Warning" : "Alarm"}</span></div>`;
+      return `<div class="dva" style="--dvc:${c}" role="alert"><ha-icon icon="${icon[a.kind] || icon.inverter}"></ha-icon><div class="dvt"><b>${esc(a.device || a.kind[0].toUpperCase() + a.kind.slice(1))}</b> · ${esc(a.name)}${st}</div><span class="dvl">${a.level === "warning" ? "Warning" : "Alarm"}</span><ha-icon icon="mdi:chevron-right" style="color:var(--muted);--mdc-icon-size:18px"></ha-icon></div>`;
     }).join("");
     if (this._dvHtml !== html) { this._dvHtml = html; el.innerHTML = html; }
   }

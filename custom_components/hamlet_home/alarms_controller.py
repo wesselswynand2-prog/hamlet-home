@@ -21,6 +21,8 @@ TICK = timedelta(seconds=15)
 DEFAULT_TYPES = ("device_alarm", "battery_current", "battery_power", "load_high", "soc_low", "grid_down", "geyser_cold", "pump_trip", "inverter_fault")
 # alarms added in a later version: put in once for existing installs, switched on (the client can switch them off)
 ADDED_ON = ("device_alarm",)
+DEV_LOG_MAX = 1000            # inverter / battery alarm log: at most this many, and at most DEV_LOG_DAYS old
+DEV_LOG_DAYS = 365
 
 
 class AlarmsController:
@@ -30,6 +32,7 @@ class AlarmsController:
         self.rules: list[dict] = []
         self.targets: list[str] = []          # notify services, e.g. "mobile_app_wynand"
         self.history: list[dict] = []
+        self.dev_log: list[dict] = []          # every inverter / battery alarm on its own: start, end, worst level
         self.state: dict[str, dict] = {}      # rule id -> {since, active, acked, text, at}
         self._unsub: CALLBACK_TYPE | None = None
 
@@ -54,6 +57,7 @@ class AlarmsController:
         self._added = sorted(set(ADDED_ON) | added)
         self.targets = list(data.get("targets", []))
         self.history = list(data.get("history", []))[-50:]
+        self.dev_log = list(data.get("dev_log", []))[-DEV_LOG_MAX:]
         self._unsub = async_track_time_interval(self.hass, self._tick, TICK)
 
     async def async_stop(self) -> None:
@@ -63,7 +67,7 @@ class AlarmsController:
         await self.store.async_save(self._data())
 
     def _data(self) -> dict:
-        return {"rules": self.rules, "targets": self.targets, "history": self.history[-50:], "added": getattr(self, "_added", list(ADDED_ON))}
+        return {"rules": self.rules, "targets": self.targets, "history": self.history[-50:], "dev_log": self.dev_log[-DEV_LOG_MAX:], "added": getattr(self, "_added", list(ADDED_ON))}
 
     def _save(self) -> None:
         self.store.async_delay_save(self._data, 2)
@@ -134,7 +138,7 @@ class AlarmsController:
     async def async_evaluate(self) -> None:
         ctx = self.context()
         now = dt_util.now()
-        changed = False
+        changed = self._log_devices(ctx.get("device_alarms"), now)
         for r in self.rules:
             st = self.state.setdefault(r["id"], {"since": None, "active": False, "acked": False, "text": "", "at": None})
             if not r["enabled"]:
@@ -170,6 +174,31 @@ class AlarmsController:
             self._save()
             self._notify()
 
+    def _log_devices(self, da: dict | None, now) -> bool:
+        """Keep a line per inverter / battery alarm: when it came on, when it cleared, the worst it got."""
+        if da is None:
+            return False
+        active = {a["entity_id"]: a for a in da.get("active", [])}
+        open_ = {e["entity_id"]: e for e in self.dev_log if not e.get("end")}
+        changed = False
+        for eid, e in open_.items():
+            a = active.get(eid)
+            if a is None:
+                e["end"] = now.isoformat()
+                changed = True
+            elif a["level"] == "alarm" and e["level"] != "alarm":
+                e.update(level="alarm", state=a["state"])
+                changed = True
+        for eid, a in active.items():
+            if eid not in open_:
+                self.dev_log.append({"entity_id": eid, "device": a["device"], "name": a["name"], "kind": a["kind"],
+                                     "level": a["level"], "state": a["state"], "start": now.isoformat(), "end": None})
+                changed = True
+        if changed:
+            cut = (now - timedelta(days=DEV_LOG_DAYS)).isoformat()
+            self.dev_log = [e for e in self.dev_log if not e.get("end") or e["start"] >= cut][-DEV_LOG_MAX:]
+        return changed
+
     @staticmethod
     def _new_parts(old: str, new: str) -> bool:
         return bool(set(new.split(" · ")) - set(old.split(" · ")))
@@ -178,8 +207,12 @@ class AlarmsController:
         level = st.get("level") or al.PRESETS[r["type"]]["level"]
         title = f"⚠️ {r['name']}" if level == "critical" else r["name"]
         msg = st["text"] or r["name"]
-        self.history.append({"id": r["id"], "name": r["name"], "text": msg, "level": level, "at": st["at"].isoformat(), "cleared": None})
-        self.history = self.history[-50:]
+        prev = next((h for h in reversed(self.history) if h["id"] == r["id"] and not h.get("cleared")), None)
+        if prev:   # it popped up again while still on (another inverter / battery alarm came on): one line, updated
+            prev.update(text=msg, level=level)
+        else:
+            self.history.append({"id": r["id"], "name": r["name"], "text": msg, "level": level, "at": st["at"].isoformat(), "cleared": None})
+            self.history = self.history[-50:]
         persistent_notification.async_create(self.hass, msg, title=f"Hamlet Home: {title}", notification_id=f"hamlet_alarm_{r['id']}")
         await self._push(title, msg, level)
 
@@ -240,6 +273,7 @@ class AlarmsController:
         if full:
             ctx = self.context()
             out.update(rules=self.rules, targets=self.targets, history=list(reversed(self.history))[:20],
+                       dev_log=list(reversed(self.dev_log)), dev_watched=(ctx.get("device_alarms") or {}).get("watched", 0),
                        presets={k: {kk: vv for kk, vv in v.items()} for k, v in al.PRESETS.items()},
                        available=self.available(ctx), notify_options=self.notify_options(),
                        geysers=[{"entry_id": g["entry_id"], "name": g["name"]} for g in ctx["geysers"]])

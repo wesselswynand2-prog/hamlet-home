@@ -157,3 +157,25 @@ async def test_inverter_and_battery_alarms_pop_up(enable_custom_integrations, ha
     await hass.async_block_till_done()
     await a.async_evaluate()
     assert a.snapshot()["active"] == [] and ctl.device_alarms()["active"] == []
+
+    # Recent: one line for the whole episode, cleared; the log: each alarm on its own line with start and end
+    recent = [h for h in a.history if h["name"] == "Inverter / battery alarm"]
+    assert len(recent) == 1 and recent[0]["cleared"] and recent[0]["level"] == "critical"
+    log = a.dev_log
+    assert [(e["device"], e["name"], e["level"], e["kind"]) for e in log] == [
+        ("Pylontech Battery", "Low voltage alarm", "warning", "battery"), ("MultiPlus-II", "High temperature alarm", "alarm", "inverter")]
+    assert all(e["start"] and e["end"] for e in log)
+    # the battery warning turns into an alarm: same line, now red
+    hass.states.async_set("sensor.pylontech_battery_low_voltage_alarm", "1")
+    await hass.async_block_till_done()
+    await a.async_evaluate()
+    hass.states.async_set("sensor.pylontech_battery_low_voltage_alarm", "2")
+    await hass.async_block_till_done()
+    await a.async_evaluate()
+    assert len(a.dev_log) == 3 and a.dev_log[-1]["level"] == "alarm" and a.dev_log[-1]["end"] is None
+    # the log is kept over a restart and sent to the Alarms page
+    assert a._data()["dev_log"] == a.dev_log
+    ws = await hass_ws_client(hass)
+    await ws.send_json({"id": 1, "type": f"{DOMAIN}/alarms"})
+    full = (await ws.receive_json())["result"]
+    assert full["dev_watched"] == 3 and full["dev_log"][0]["end"] is None and len(full["dev_log"]) == 3
