@@ -133,6 +133,7 @@ class HamletHomeAlarms extends HTMLElement {
     }
     card.querySelector("#logbody").innerHTML = `
       <div class="logbar">${[[1, "24 h"], [7, "7 days"], [30, "30 days"], [0, "All"]].map(([d, t]) => `<button class="chip" data-a="logdays" data-d="${d}" aria-pressed="${d === days}">${t}</button>`).join("")}
+        ${this._hass?.user?.is_admin && all.length ? `<button class="chip" data-a="clearlog" style="${devices.length > 1 ? "" : "margin-left:auto"}">${this._clearArm ? "Tap again to clear" : "Clear log"}</button>` : ""}
         ${devices.length > 1 ? `<select id="logdev" aria-label="Which device"><option value="">All devices</option>${devices.map((d) => `<option ${d === dev ? "selected" : ""}>${esc(d)}</option>`).join("")}</select>` : ""}</div>
       ${list.length ? `<div class="logsum"><div><b>${list.length}</b><span>alarms and warnings</span></div><div><b>${nAlarm}</b><span>were alarms (red)</span></div>
         ${top ? `<div style="flex-basis:220px"><b style="font-size:15px;line-height:1.9">${esc(top[0])}</b><span>most often · ${top[1]}×</span></div>` : ""}</div>${rows}`
@@ -261,6 +262,12 @@ class HamletHomeAlarms extends HTMLElement {
   async _click(ev) {
     const b = ev.target.closest("[data-a]"); if (!b) return;
     const a = b.dataset.a;
+    if (a === "clearlog") {
+      if (!this._clearArm) { this._clearArm = true; this._renderLog(); setTimeout(() => { this._clearArm = false; this._renderLog(); }, 4000); return; }
+      this._clearArm = false;
+      try { const d = await this._hass.callWS({ type: `${DOMAIN}/alarms_ack`, clear_log: true }); this._d.dev_log = d.dev_log; } catch (e) { /* ignore */ }
+      return this._renderLog();
+    }
     if (a === "logdays") { this._logDays = Number(b.dataset.d); return this._renderLog(); }
     if (a === "del") { this._rules.splice(Number(b.dataset.i), 1); this._renderRules(); return this._setDirty(); }
     if (a === "reset") { this._rules = JSON.parse(JSON.stringify(this._d.rules)); this._targets = [...this._d.targets]; this._renderRules(); this._renderTargets(); return this._setDirty(false); }

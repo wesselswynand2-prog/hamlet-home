@@ -326,7 +326,8 @@ class HamletHomeBlocks extends HTMLElement {
     this._set("inv-w", inv !== null ? `${Math.abs(Math.round(inv))} W` : "");
     const al = d.alarms || [];
     const invAl = al.filter((a) => a.kind === "inverter");
-    this._set("inv-st", invAl.length ? `⚠ ${esc(invAl.map((a) => a.name.replace(/\s*alarm$/i, "")).join(", "))}`
+    const invNames = [...new Set(invAl.map((a) => a.name.replace(/\s*alarm$/i, "").trim() || a.name))];
+    this._set("inv-st", invAl.length ? `⚠ ${esc(invNames.slice(0, 2).join(", "))}${invNames.length > 2 ? ` +${invNames.length - 2}` : ""}`
       : esc(stTxt && typeof stTxt === "string" && !/^\d/.test(stTxt) ? stTxt : derived));
     const mark = (el, list) => {
       if (!el) return;

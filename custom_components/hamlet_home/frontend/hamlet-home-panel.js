@@ -770,12 +770,20 @@ class HamletHomePanel extends HTMLElement {
     const act = this._snap?.device_alarms?.active || [];
     el.hidden = !act.length;
     const icon = { battery: "mdi:battery-alert-variant", charger: "mdi:solar-power-variant", inverter: "mdi:alert-octagon" };
-    const html = act.map((a) => {
+    const line = (a) => {
       const c = a.level === "warning" ? "#eda100" : "#e34948";
       const txt = /^(on|1|2|alarm|warning)$/i.test(a.state) ? "" : `${esc(a.state)} · `;
       const st = `<div class="dvs">${txt}since ${esc(this._dateTime(a.since))}</div>`;
       return `<div class="dva" style="--dvc:${c}" role="alert"><ha-icon icon="${icon[a.kind] || icon.inverter}"></ha-icon><div class="dvt"><b>${esc(a.device || a.kind[0].toUpperCase() + a.kind.slice(1))}</b> · ${esc(a.name)}${st}</div><span class="dvl">${a.level === "warning" ? "Warning" : "Alarm"}</span><ha-icon icon="mdi:chevron-right" style="color:var(--muted);--mdc-icon-size:18px"></ha-icon></div>`;
-    }).join("");
+    };
+    let html;
+    if (act.length <= 2) html = act.map(line).join("");
+    else {   // many at once: one line, tap for the list
+      const red = act.some((a) => a.level !== "warning"), c = red ? "#e34948" : "#eda100";
+      const names = [...new Set(act.map((a) => a.name.replace(/\s*alarm$/i, "")))];
+      const first = act.reduce((m, a) => (a.since && (!m || a.since < m) ? a.since : m), "");
+      html = `<div class="dva" style="--dvc:${c}" role="alert"><ha-icon icon="mdi:alert-octagon"></ha-icon><div class="dvt"><b>${act.length} inverter / battery ${red ? "alarms" : "warnings"}</b> · ${esc(names.slice(0, 3).join(", "))}${names.length > 3 ? ` +${names.length - 3} more` : ""}<div class="dvs">since ${esc(this._dateTime(first))} · tap to see them all</div></div><span class="dvl">${red ? "Alarm" : "Warning"}</span><ha-icon icon="mdi:chevron-right" style="color:var(--muted);--mdc-icon-size:18px"></ha-icon></div>`;
+    }
     if (this._dvHtml !== html) { this._dvHtml = html; el.innerHTML = html; }
   }
 

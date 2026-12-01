@@ -92,9 +92,17 @@ def test_device_alarm_states():
     from custom_components.hamlet_home import device_alarms as da
     assert [da.status(v) for v in ("ok", "OK", "0", "No alarm", "No error", "unavailable", "Normal")] == [None] * 7
     assert [da.status(v) for v in ("1", "Warning", "2", "Alarm", "Overload")] == ["warning", "warning", "alarm", "alarm", "alarm"]
+    # Victron through HA sends enum names: no_alarm / warning / alarm
+    assert [da.status(v) for v in ("no_alarm", "No_Error", "no-warning", "ok", "inverting", "bulk")] == [None] * 6
+    assert [da.status(v) for v in ("warning", "alarm", "high_temperature", "Battery voltage too high")] == ["warning", "alarm", "alarm", "alarm"]
     assert da.status("on", "binary_sensor") == "alarm" and da.status("off", "binary_sensor") is None
     assert da._is_alarm_entity("sensor.vebus_overload_alarm", "Overload alarm", None, "sensor")
     assert not da._is_alarm_entity("sensor.vebus_grid_lost_alarm", "Grid lost alarm", None, "sensor")     # Grid power off covers that
+    for eid, name in (("sensor.vebus_alarm_raw_state", "Raw state"), ("sensor.vebus_alarm_state", "State"), ("sensor.vebus_alarm_type", "Type"),
+                      ("sensor.system_dynamic_ess_error", "Dynamic ESS error")):
+        assert not da._is_alarm_entity(eid, name, None, "sensor"), eid
+    assert da._is_alarm_entity("sensor.battery_low_state_of_charge_alarm", "Low state-of-charge alarm", None, "sensor")
+    assert da._is_alarm_entity("sensor.vebus_ripple_alarm", "Ripple alarm", None, "sensor")
     assert not da._is_alarm_entity("sensor.low_battery_alarm_voltage", "Low battery alarm voltage", "V", "sensor")
     assert da.kind("Pylontech battery low voltage") == "battery" and da.kind("SmartSolar MPPT error") == "charger" and da.kind("MultiPlus overload") == "inverter"
 
@@ -118,13 +126,14 @@ async def test_inverter_and_battery_alarms_pop_up(enable_custom_integrations, ha
     entry, *_ = await _water_entry(hass)
     reg("sensor.pylontech_battery_low_voltage_alarm", batt_dev, "ok", {"friendly_name": "Pylontech Battery Low voltage alarm"})
     reg("sensor.pylontech_battery_low_voltage_alarm_level", batt_dev, "46", {"unit_of_measurement": "V"})   # a setting – not watched
-    reg("sensor.multiplus_ii_overload_alarm", inv_dev, "0", {"friendly_name": "MultiPlus-II Overload alarm"})
+    reg("sensor.multiplus_ii_overload_alarm", inv_dev, "no_alarm", {"friendly_name": "MultiPlus-II Overload alarm"})
+    reg("sensor.multiplus_ii_alarm_raw_state", inv_dev, "inverting", {"friendly_name": "MultiPlus-II Raw state"})    # not an alarm
     reg("binary_sensor.multiplus_ii_high_temperature_alarm", inv_dev, "off", {"friendly_name": "MultiPlus-II High temperature alarm"})
     hass.states.async_set("sensor.someone_elses_alarm", "on")                # not on the GX: ignored
     await hass.async_block_till_done()
     ctl, a = hass.data[DOMAIN]["controller"], hass.data[DOMAIN]["alarms"]
     da = ctl.device_alarms()
-    assert da == {"watched": 3, "active": []}
+    assert da["watched"] == 3 and da["active"] == [] and "sensor.multiplus_ii_alarm_raw_state" not in da["ids"]
     pushes = async_mock_service(hass, "notify", "mobile_app_test")
     a.targets = ["mobile_app_test"]
     await a.async_evaluate()

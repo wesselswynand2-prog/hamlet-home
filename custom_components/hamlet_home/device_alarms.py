@@ -16,10 +16,12 @@ from homeassistant.helpers import entity_registry as er
 
 NAME = re.compile(r"alarm|warning|fault|error", re.I)
 # settings and helpers with "alarm" in the name that are not alarms themselves; grid lost has its own alarm (Grid power off)
-SKIP = re.compile(r"grid|mains|relay|threshold|limit|level|delay|setting|enable|mute|count|history|clear|reset|test|ignore|config", re.I)
+SKIP = re.compile(r"\braw\b|\bstate\b(?! of)|\bstatus\b|\btype\b|\bmode\b|dynamic ess|\bess\b|grid|mains|relay|threshold|limit|level|delay|setting|enable|mute|count|history|clear|reset|test|ignore|config", re.I)
 OK = {"ok", "0", "0.0", "no", "none", "no alarm", "no error", "no warning", "no fault", "normal", "off", "false", "inactive",
       "clear", "cleared", "fine", "good", "-", ""}
 WARN = {"1", "1.0", "warning", "warn", "pre-alarm", "pre alarm"}
+# a text state only counts as an alarm when it says something is wrong ("Overload", "Battery voltage too high")
+BAD = re.compile(r"alarm|fault|error|fail|over|high|low|trip|shut ?down|short|lost|too |protect|disconnect", re.I)
 BATTERY = re.compile(r"batter|bms|lynx|shunt|bmv|pylon|freedom", re.I)
 CHARGER = re.compile(r"mppt|solar ?charger|pv ?charger|charge ?controller", re.I)
 SKIP_STATES = ("unavailable", "unknown")
@@ -30,19 +32,19 @@ def status(state: str | None, domain: str = "sensor") -> str | None:
     """None = fine (or can't tell), "warning" or "alarm"."""
     if state is None:
         return None
-    s = str(state).strip().lower()
+    s = re.sub(r"[\s_\-]+", " ", str(state)).strip().lower()     # "no_alarm" = "no alarm"
     if s in SKIP_STATES:
         return None
     if domain == "binary_sensor":
         return "alarm" if s == "on" else None
-    if s in OK or s.startswith(("no ", "ok")):
+    if s in OK or s.startswith(("no ", "not ", "ok")):
         return None
     if s in WARN or "warning" in s:
         return "warning"
     try:
         n = float(s)
     except ValueError:
-        return "alarm"      # a text such as "Overload" or "Battery voltage too high"
+        return "alarm" if BAD.search(s) else None
     return None if n == 0 else "warning" if n == 1 else "alarm"
 
 
@@ -58,7 +60,7 @@ def kind(text: str) -> str:
 def _is_alarm_entity(entity_id: str, name: str, unit: Any, domain: str) -> bool:
     if domain not in ("sensor", "binary_sensor"):
         return False
-    text = f"{entity_id} {name}"
+    text = re.sub(r"[_.\-]+", " ", f"{entity_id} {name}")
     if not NAME.search(text) or SKIP.search(text):
         return False
     return not unit        # an alarm has no unit; "Low battery alarm voltage 46 V" is a setting
@@ -96,6 +98,8 @@ class DeviceAlarms:
             dev = dev_reg.async_get(entry.device_id) if entry and entry.device_id else None
             dname = (dev.name_by_user or dev.name) if dev else ""
             short = name[len(dname):].strip(" -–:") if dname and name.lower().startswith(dname.lower()) else name
+            if not forced and (not short or SKIP.search(re.sub(r"[_\-]+", " ", short))):
+                return
             found[entity_id] = {"entity_id": entity_id, "name": short or name, "device": dname or "",
                                 "kind": kind(f"{dname} {entity_id} {name}"), "domain": domain}
 
@@ -121,7 +125,7 @@ class DeviceAlarms:
                 active.append({**{k: a[k] for k in ("entity_id", "name", "device", "kind")}, "level": lvl, "state": st.state, "since": since})
             else:
                 self._since.pop(eid, None)
-        return {"watched": len(ents), "active": active}
+        return {"watched": len(ents), "active": active, "ids": [a["entity_id"] for a in ents]}
 
 
 def describe(active: list[dict]) -> str:

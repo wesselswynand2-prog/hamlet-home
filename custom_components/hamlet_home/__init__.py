@@ -581,12 +581,19 @@ async def ws_alarms_save(hass, connection, msg):
     connection.send_result(msg["id"], a.snapshot(full=True))
 
 
-@websocket_api.websocket_command({vol.Required("type"): f"{DOMAIN}/alarms_ack", vol.Optional("alarm"): str})
+@websocket_api.websocket_command({vol.Required("type"): f"{DOMAIN}/alarms_ack", vol.Optional("alarm"): str, vol.Optional("clear_log"): bool})
 @websocket_api.async_response
 async def ws_alarms_ack(hass, connection, msg):
     if _controller(hass, connection, msg) is None:
         return
     a: AlarmsController = hass.data[DOMAIN]["alarms"]
+    if msg.get("clear_log"):
+        if not connection.user.is_admin:
+            connection.send_error(msg["id"], "unauthorized", "Only an admin can clear the log")
+            return
+        a.clear_log()
+        connection.send_result(msg["id"], a.snapshot(full=True))
+        return
     a.acknowledge(msg.get("alarm"))
     connection.send_result(msg["id"], a.snapshot())
 

@@ -57,7 +57,10 @@ class AlarmsController:
         self._added = sorted(set(ADDED_ON) | added)
         self.targets = list(data.get("targets", []))
         self.history = list(data.get("history", []))[-50:]
-        self.dev_log = list(data.get("dev_log", []))[-DEV_LOG_MAX:]
+        from .device_alarms import status as _st  # noqa: PLC0415
+        # drop lines older versions logged for states that mean "fine" (e.g. Victron's "no_alarm")
+        self.dev_log = [e for e in data.get("dev_log", []) if _st(e.get("state"))][-DEV_LOG_MAX:]
+        self._log_checked = False
         self._unsub = async_track_time_interval(self.hass, self._tick, TICK)
 
     async def async_stop(self) -> None:
@@ -179,6 +182,14 @@ class AlarmsController:
         if da is None:
             return False
         active = {a["entity_id"]: a for a in da.get("active", [])}
+        if not self._log_checked and da.get("watched"):
+            # once after a start: forget lines of sensors that are not watched any more (they were never alarms)
+            self._log_checked = True
+            ids = set(da.get("ids", []))
+            before = len(self.dev_log)
+            self.dev_log = [e for e in self.dev_log if e["entity_id"] in ids]
+            if len(self.dev_log) != before:
+                self.store.async_delay_save(self._data, 2)
         open_ = {e["entity_id"]: e for e in self.dev_log if not e.get("end")}
         changed = False
         for eid, e in open_.items():
@@ -198,6 +209,10 @@ class AlarmsController:
             cut = (now - timedelta(days=DEV_LOG_DAYS)).isoformat()
             self.dev_log = [e for e in self.dev_log if not e.get("end") or e["start"] >= cut][-DEV_LOG_MAX:]
         return changed
+
+    def clear_log(self) -> None:
+        self.dev_log = [e for e in self.dev_log if not e.get("end")]
+        self.store.async_delay_save(self._data, 2)
 
     @staticmethod
     def _new_parts(old: str, new: str) -> bool:
