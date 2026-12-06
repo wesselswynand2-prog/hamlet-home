@@ -1,7 +1,7 @@
 // Hamlet Home – "Property" view: the whole property on one live picture – energy, geyser (Hamlet Geyser),
 // water tank + booster pump, irrigation zones, pool with pump / heat pump / salt cell / lights / cleaner, aircon.
 // Power wires carry dots in the source colour (amber solar, green battery, pink grid); pipes carry water (blue / orange hot).
-import { flowMix } from "./hamlet-home-blocks.js";
+import { flowMix, battChip, BATT_CHIP_CSS } from "./hamlet-home-blocks.js";
 import { SKY_CSS, skyLayers, skyState, applySky, WIND_CSS, anemoSvg, windState, applyWind, compass } from "./hamlet-home-sky.js";
 
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -18,7 +18,7 @@ const STYLE = SKY_CSS + WIND_CSS + `
 .scroll { overflow-x: auto; }
 .scene svg { display: block; width: 100%; height: auto; }
 @media (max-width: 700px) { .scene svg { width: 900px; max-width: none; } }
-.badge { position: absolute; top: 10px; left: 10px; z-index: 2; font-size: 12px; font-weight: 600; letter-spacing: .05em; text-transform: uppercase; padding: 4px 10px; border-radius: 999px; background: rgba(0,0,0,.55); color: #fff; }
+.badge { font-size: 12px; font-weight: 600; letter-spacing: .05em; text-transform: uppercase; padding: 4px 10px; border-radius: 999px; background: rgba(0,0,0,.55); color: #fff; }
 .badge.down { background: #c0392b; animation: blink 1.2s steps(2) infinite; }
 @keyframes blink { 50% { opacity: .55; } }
 .hint { display: none; color: var(--muted, #667); font-size: 12px; margin-top: 6px; }
@@ -97,7 +97,7 @@ class HamletHomeProperty extends HTMLElement {
   }
 
   _build() {
-    this.shadowRoot.innerHTML = `<style>${STYLE}</style><div class="scene"><div class="badge" id="badge"></div><div class="wxchip" id="wxchip" hidden></div><div class="scroll">
+    this.shadowRoot.innerHTML = `<style>${STYLE}${BATT_CHIP_CSS}</style><div class="scene"><div class="tl"><div class="badge" id="badge"></div><div class="badge btime" id="btime" hidden></div></div><div class="wxchip" id="wxchip" hidden></div><div class="scroll">
     <svg viewBox="0 0 1600 760" role="img" aria-label="The whole property: grid pylon, house with roof solar and a solar collector, inverter, battery, geyser, water tank and booster pump, garden sprinklers, pool with pump, filter and heat pump" id="svg">
       <defs>
         <linearGradient id="sky" x1="0" y1="0" x2="0" y2="1"><stop id="sk1" offset="0" stop-color="#7fbdf0"/><stop id="sk2" offset="1" stop-color="#d8eefc"/></linearGradient>
@@ -410,6 +410,7 @@ class HamletHomeProperty extends HTMLElement {
     const bd = $("badge");
     bd.textContent = !hasGrid ? (night ? "Night" : "Day") : down ? "Grid down" : (grid || 0) > 20 ? `Grid · buying ${fmt(grid)}` : (grid || 0) < -20 ? `Grid · selling ${fmt(-grid)}` : "Grid · idle";
     bd.classList.toggle("down", hasGrid && down);
+    battChip($("btime"), d.snap?.battery, f, down);
     // ---------- power wires
     this._flow("grid", down ? 0 : Math.abs(grid || 0), C.grid, (grid || 0) < 0);
     this._flow("pvac", pvac, C.solar); this._flow("pvdc", pvdc, C.solar);

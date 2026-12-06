@@ -440,3 +440,36 @@ class HamletHomeBlocks extends HTMLElement {
 }
 
 if (!customElements.get("hamlet-home-blocks")) customElements.define("hamlet-home-blocks", HamletHomeBlocks);
+
+const durTxt = (h) => { const m = Math.round(h * 60); if (m < 60) return `${Math.max(m, 1)} min`; if (h >= 48) return `${(h / 24).toFixed(1)} days`; return `${Math.floor(m / 60)} h${m % 60 ? ` ${m % 60} min` : ""}`; };
+const clockAt = (h) => { const d = new Date(Date.now() + h * 3600e3), now = new Date(); const t = d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+  if (d.toDateString() === now.toDateString()) return t; const tom = new Date(now); tom.setDate(now.getDate() + 1);
+  return d.toDateString() === tom.toDateString() ? `${t} tomorrow` : `${d.toLocaleDateString([], { weekday: "short" })} ${t}`; };
+const BATT_ICON = '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M16 4h-2V2h-4v2H8a1 1 0 0 0-1 1v16a1 1 0 0 0 1 1h8a1 1 0 0 0 1-1V5a1 1 0 0 0-1-1Z"/></svg>';
+const CHG_ICON = '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M16 4h-2V2h-4v2H8a1 1 0 0 0-1 1v16a1 1 0 0 0 1 1h8a1 1 0 0 0 1-1V5a1 1 0 0 0-1-1Zm-5 15v-5.5H9L13 7v5.5h2Z"/></svg>';
+
+// battery chip at the top of the Scene and Property pictures: time left, or how long until full
+export const BATT_CHIP_CSS = `.tl { position: absolute; z-index: 2; top: 10px; left: 10px; right: 120px; display: flex; flex-wrap: wrap; gap: 6px; align-items: flex-start; pointer-events: none; }
+.badge.btime { text-transform: none; letter-spacing: 0; display: inline-flex; align-items: center; gap: 6px; }
+.btime svg { width: 14px; height: 14px; flex: none; }
+.btime small { font-weight: 400; opacity: .8; }
+.badge.btime.chg { background: rgba(25,150,90,.85); } .badge.btime.low { background: rgba(200,60,40,.88); }
+@media (max-width: 520px) { .tl { right: 84px; top: 8px; left: 8px; } `;
+export function battChip(el, b, f, down) {
+  if (!el) return;
+  const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+  const out = (html, cls = "") => { el.hidden = !html; if (html) { el.className = `badge btime ${cls}`; if (el.innerHTML !== html) el.innerHTML = html; } };
+  if (!f.battery || !b || b.scene_times === false || !b.capacity_kwh) return out("");
+  const soc = b.soc === null || b.soc === undefined ? null : Number(b.soc);
+  if (b.state === "full") return out(`${BATT_ICON}Battery full`, "chg");
+  if (b.state === "charging") {
+    if (b.full_h === null || b.full_h === undefined) return out("");
+    return out(`${CHG_ICON}Full in ${esc(durTxt(b.full_h))}${b.full_h < 48 ? ` <small>· at ${esc(clockAt(b.full_h))}</small>` : ""}`, "chg");
+  }
+  if (soc !== null && soc <= b.reserve) return out(`${BATT_ICON}At reserve <small>· ${Math.round(soc)}%</small>`, "low");
+  if (b.backup_h === null || b.backup_h === undefined) return out(b.state === "discharging" ? "" : `${BATT_ICON}Solar covers the house`, "chg");
+  const using = down || b.state === "discharging";
+  const txt = using ? `${durTxt(b.backup_h)} left` : `${durTxt(b.backup_h)} backup`;
+  const sub = using ? (b.backup_h < 48 ? `until ${clockAt(b.backup_h)}` : "") : "if the grid goes";
+  return out(`${BATT_ICON}${esc(txt)}${sub ? ` <small>· ${esc(sub)}</small>` : ""}`, using && b.backup_h < 2 ? "low" : "");
+}
