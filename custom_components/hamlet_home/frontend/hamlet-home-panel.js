@@ -1102,7 +1102,7 @@ class HamletHomePanel extends HTMLElement {
     const b = this._snap.battery;
     if (!b || !this._isAdmin) { el.innerHTML = ""; this._battShown = null; return; }
     const set = b.capacity_source === "set" ? b.capacity_kwh : "";
-    const key = JSON.stringify([set, b.reserve, b.learned_kwh]);
+    const key = JSON.stringify([set, b.reserve, b.learned_kwh, b.scene_times]);
     const a = this.shadowRoot.activeElement;
     if (this._battShown === key || (a && a.closest && a.closest("#battset"))) return;
     const open = el.querySelector("details")?.open;
@@ -1110,6 +1110,7 @@ class HamletHomePanel extends HTMLElement {
     el.innerHTML = `<details style="margin-top:12px" ${open ? "open" : ""}><summary>Battery settings</summary>
       <div class="field"><label for="b-cap">Battery size<span class="hint">${b.learned_kwh ? `measured ≈ ${b.learned_kwh} kWh – leave empty to use that` : "leave empty to measure it (needs a 15% drop)"}</span></label><span class="ctl"><input id="b-cap" type="number" min="0.5" step="0.1" placeholder="${b.learned_kwh ?? "auto"}" value="${set ?? ""}">kWh</span></div>
       <div class="field"><label for="b-res">Keep in reserve<span class="hint">times are worked out down to this level</span></label><span class="ctl"><input id="b-res" type="number" min="0" max="90" step="1" value="${b.reserve}">%</span></div>
+      <div class="field"><label for="b-scene">Battery times on the Property picture<span class="hint">time left, or how long until full, at the top of the picture</span></label><span class="ctl"><input id="b-scene" type="checkbox" ${b.scene_times !== false ? "checked" : ""}></span></div>
       <div class="actions"><span class="msg" id="bmsg"></span><button class="btn primary" id="savebatt">Save</button></div>
       <p class="muted small" style="margin:8px 0 0">Usable size, e.g. 3 × 5.12 kWh = 15.4 kWh. Times use the last minute's average, so they settle after a big load switches on or off.</p></details>`;
   }
@@ -1118,7 +1119,7 @@ class HamletHomePanel extends HTMLElement {
     const $ = (id) => this.shadowRoot.getElementById(id);
     const cap = $("b-cap").value.trim();
     try {
-      const s = await this._hass.callWS({ type: `${DOMAIN}/battery_settings`, settings: { capacity_kwh: cap === "" ? null : Number(cap), reserve: Number($("b-res").value) } });
+      const s = await this._hass.callWS({ type: `${DOMAIN}/battery_settings`, settings: { capacity_kwh: cap === "" ? null : Number(cap), reserve: Number($("b-res").value), scene_times: !!$("b-scene")?.checked } });
       this.shadowRoot.activeElement?.blur?.();
       this._battShown = null;
       this._apply(s);

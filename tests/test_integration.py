@@ -457,8 +457,12 @@ async def test_battery_backup_and_full_times(enable_custom_integrations, hass: H
     r = await ws.receive_json()
     assert r["success"], r
     assert abs(r["result"]["battery"]["backup_h"] - 3.33) < 0.01 and r["result"]["battery"]["capacity_source"] == "set"
+    assert r["result"]["battery"]["scene_times"] is True        # battery times on the Property picture: on by default
     await ws.send_json({"id": 2, "type": f"{DOMAIN}/battery_settings", "settings": {"capacity_kwh": 5000}})
     assert not (await ws.receive_json())["success"]
+    await ws.send_json({"id": 3, "type": f"{DOMAIN}/battery_settings", "settings": {"scene_times": False}})
+    r = await ws.receive_json()
+    assert r["result"]["battery"]["scene_times"] is False and r["result"]["battery"]["capacity_kwh"] == 10
     c._notify(force=True)
     await hass.async_block_till_done()
     st = hass.states.get("sensor.wynand_huis_battery_backup_time")

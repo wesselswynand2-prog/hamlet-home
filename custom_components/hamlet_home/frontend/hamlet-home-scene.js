@@ -14,7 +14,13 @@ const STYLE = SKY_CSS + WIND_CSS + `
 * { box-sizing: border-box; }
 .scene { position: relative; border-radius: 14px; overflow: hidden; border: 1px solid var(--line, #d3dbe4); }
 .scene svg { display: block; width: 100%; height: auto; }
-.badge { position: absolute; top: 10px; left: 10px; font-size: 12px; font-weight: 600; letter-spacing: .05em; text-transform: uppercase; padding: 4px 10px; border-radius: 999px; background: rgba(0,0,0,.55); color: #fff; }
+.tl { position: absolute; top: 10px; left: 10px; right: 120px; display: flex; flex-wrap: wrap; gap: 6px; align-items: flex-start; pointer-events: none; }
+.badge.btime { text-transform: none; letter-spacing: 0; display: inline-flex; align-items: center; gap: 6px; }
+.btime svg { width: 14px; height: 14px; flex: none; }
+.btime small { font-weight: 400; opacity: .8; }
+.badge.btime.chg { background: rgba(25,150,90,.85); } .badge.btime.low { background: rgba(200,60,40,.88); }
+@media (max-width: 520px) { .tl { right: 84px; top: 8px; left: 8px; } .badge { font-size: 10px; padding: 3px 8px; } .btime small { display: none; } }
+.badge { font-size: 12px; font-weight: 600; letter-spacing: .05em; text-transform: uppercase; padding: 4px 10px; border-radius: 999px; background: rgba(0,0,0,.55); color: #fff; }
 .badge.down { background: #c0392b; animation: blink 1.2s steps(2) infinite; }
 @keyframes blink { 50% { opacity: .55; } }
 .cards { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 8px; margin-top: 10px; }
@@ -68,7 +74,7 @@ class HamletHomeScene extends HTMLElement {
   set data(d) { this._d = d; this._render(); }
 
   _build() {
-    this.shadowRoot.innerHTML = `<style>${STYLE}</style><div class="scene"><div class="badge" id="badge"></div><div class="wxchip" id="wxchip" hidden></div>
+    this.shadowRoot.innerHTML = `<style>${STYLE}</style><div class="scene"><div class="tl"><div class="badge" id="badge"></div><div class="badge btime" id="btime" hidden></div></div><div class="wxchip" id="wxchip" hidden></div>
     <svg viewBox="0 0 1000 600" role="img" aria-label="Power flow picture" id="svg">
       
       <defs>
@@ -268,6 +274,7 @@ class HamletHomeScene extends HTMLElement {
     const bd = $("badge");
     bd.textContent = !hasGrid ? (night ? "Night" : "Day") : down ? "Grid down" : grid !== null && grid > 20 ? `Grid · buying ${fmt(grid)}` : grid !== null && grid < -20 ? `Grid · selling ${fmt(-grid)}` : "Grid · idle";
     bd.classList.toggle("down", hasGrid && down);
+    this._battTime(d.battery, f, down);
     // flows (+ along the drawn path)
     this._flow("grid", down ? 0 : Math.abs(grid || 0), C.grid, (grid || 0) < 0);
     this._flow("gey", gw, C[geySrc]);
@@ -327,4 +334,29 @@ class HamletHomeScene extends HTMLElement {
     $("cards").innerHTML = cards;
   }
 }
+const durTxt = (h) => { const m = Math.round(h * 60); if (m < 60) return `${Math.max(m, 1)} min`; if (h >= 48) return `${(h / 24).toFixed(1)} days`; return `${Math.floor(m / 60)} h${m % 60 ? ` ${m % 60} min` : ""}`; };
+const clockAt = (h) => { const d = new Date(Date.now() + h * 3600e3), now = new Date(); const t = d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+  if (d.toDateString() === now.toDateString()) return t; const tom = new Date(now); tom.setDate(now.getDate() + 1);
+  return d.toDateString() === tom.toDateString() ? `${t} tomorrow` : `${d.toLocaleDateString([], { weekday: "short" })} ${t}`; };
+const BATT_ICON = '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M16 4h-2V2h-4v2H8a1 1 0 0 0-1 1v16a1 1 0 0 0 1 1h8a1 1 0 0 0 1-1V5a1 1 0 0 0-1-1Z"/></svg>';
+const CHG_ICON = '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M16 4h-2V2h-4v2H8a1 1 0 0 0-1 1v16a1 1 0 0 0 1 1h8a1 1 0 0 0 1-1V5a1 1 0 0 0-1-1Zm-5 15v-5.5H9L13 7v5.5h2Z"/></svg>';
+
+// battery chip at the top of the picture: time left, or how long until full
+HamletHomeScene.prototype._battTime = function (b, f, down) {
+  const el = this.shadowRoot.getElementById("btime"); if (!el) return;
+  const out = (html, cls = "") => { el.hidden = !html; if (html) { el.className = `badge btime ${cls}`; if (el.innerHTML !== html) el.innerHTML = html; } };
+  if (!f.battery || !b || b.scene_times === false || !b.capacity_kwh) return out("");
+  const soc = b.soc === null || b.soc === undefined ? null : Number(b.soc);
+  if (b.state === "full") return out(`${BATT_ICON}Battery full`, "chg");
+  if (b.state === "charging") {
+    if (b.full_h === null || b.full_h === undefined) return out("");
+    return out(`${CHG_ICON}Full in ${esc(durTxt(b.full_h))}${b.full_h < 48 ? ` <small>· at ${esc(clockAt(b.full_h))}</small>` : ""}`, "chg");
+  }
+  if (soc !== null && soc <= b.reserve) return out(`${BATT_ICON}At reserve <small>· ${Math.round(soc)}%</small>`, "low");
+  if (b.backup_h === null || b.backup_h === undefined) return out(b.state === "discharging" ? "" : `${BATT_ICON}Solar covers the house`, "chg");
+  const using = down || b.state === "discharging";
+  const txt = using ? `${durTxt(b.backup_h)} left` : `${durTxt(b.backup_h)} backup`;
+  const sub = using ? (b.backup_h < 48 ? `until ${clockAt(b.backup_h)}` : "") : "if the grid goes";
+  return out(`${BATT_ICON}${esc(txt)}${sub ? ` <small>· ${esc(sub)}</small>` : ""}`, using && b.backup_h < 2 ? "low" : "");
+};
 if (!customElements.get("hamlet-home-scene")) customElements.define("hamlet-home-scene", HamletHomeScene);

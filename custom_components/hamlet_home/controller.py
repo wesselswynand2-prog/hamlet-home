@@ -432,6 +432,7 @@ class EnergyController:
         out = energy.battery_outlook(live, self.capacity_kwh, float(self.battery.get("reserve", 20)))
         out["capacity_source"] = "set" if self.battery.get("capacity_kwh") else ("learned" if self.learned_capacity else None)
         out["learned_kwh"] = self.learned_capacity
+        out["scene_times"] = self.battery.get("scene_times", True)
         return out
 
     async def _on_change(self, event: Event) -> None:
@@ -507,6 +508,8 @@ class EnergyController:
             if not 0 <= r <= 90:
                 raise ValueError("Reserve must be between 0 and 90 %")
             clean["reserve"] = round(r)
+        if "scene_times" in new:
+            clean["scene_times"] = bool(new["scene_times"])
         self.battery.update(clean)
         self._save(1)
         self._notify(force=True)
