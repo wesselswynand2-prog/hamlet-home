@@ -110,3 +110,36 @@ def test_timed_stop_rules():
     load.update(stop_deficit_min=0, stop_discharge_min=0)
     run(t0, 1000, 3000, -2000)
     assert run(t0 + timedelta(hours=2), 1000, 3000, -2000)["grant"]
+
+
+def _simulate(avail_pv, house=1500, pump_w=1100, soc=100, accept_w=50, minutes=120):
+    """A Victron with a full battery holds the panels back: solar = what the house uses + what the battery accepts."""
+    from datetime import datetime, timedelta, timezone
+    on, desired, last_sw, timers, switches = False, None, None, {}, 0
+    t0 = datetime(2026, 12, 7, 10, tzinfo=timezone.utc)
+    via = False
+    for i in range(minutes * 4):
+        now = t0 + timedelta(seconds=15 * i)
+        load = house + (300 if (i // 8) % 5 == 0 else 0) + (pump_w if on else 0)
+        solar = min(avail_pv, load + accept_w)
+        batt = solar - load
+        draw = pump_w if on else 0
+        l = {**pool(True), "running": on, "power": pump_w, "draw": draw, "start_w": 1000, "keep_w": 500, "via_full": via,
+             "stop_deficit_min": 10, "stop_discharge_min": 5, "discharge_w": 200}
+        r = sl.apply_stop_rules([l], sl.allocate([l], solar - (load - draw), soc, batt, S), timers, now, solar, load, batt)
+        grant, via = r["pool"]["grant"], r["pool"]["via_full"]
+        hold = last_sw is not None and (now - last_sw).total_seconds() < 300
+        if grant != desired and not hold:
+            if grant != on:
+                on, last_sw, switches = grant, now, switches + 1
+            desired = grant
+    return switches
+
+
+def test_full_battery_does_not_flap():
+    # enough sun once the panels are let go: starts once and keeps running (a small battery top-up is fine)
+    assert _simulate(8000) == 1
+    assert _simulate(2500) == 1
+    # sun really too short: it tries, but waits longer each time (10, 20, 40 … min) instead of every 10 min all day
+    assert _simulate(2000) <= 6
+    assert _simulate(1800, minutes=480) <= 16

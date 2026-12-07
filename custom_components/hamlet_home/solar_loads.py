@@ -47,7 +47,9 @@ def allocate(loads: list[dict], spare_w: float | None, soc: float | None, batter
             out[l["id"]] = {"grant": True, "via_full": False, "why": f"spare solar {avail / 1000:.1f} kW"}
             avail -= l["power"]
             continue
-        if full and l["running"] and l.get("via_full"):
+        if full and l["running"]:
+            # running and the battery is full: keep going through a dip (a Victron holds the panels back when full,
+            # so "spare solar" reads low even when there is plenty)
             out[l["id"]] = {"grant": True, "via_full": True, "why": f"battery full ({soc:.0f}%)"}
             continue
         if full and not draining and not started_on_full and not l["running"]:
@@ -81,9 +83,10 @@ def apply_stop_rules(loads: list[dict], result: dict[str, dict], timers: dict[st
     - stop_deficit_min: solar below the whole house load (this load included) for that long -> stop
     - stop_discharge_min: battery giving more than discharge_w for that long -> stop
       (not while the load runs on "battery full", which is meant to use the battery)
-    After a stop the load stays off for the same time, so it can't flap. timers is kept by the caller.
+    A small top-up from the battery (under discharge_w) does not count as a shortfall.
+    After a stop the load stays off for the same time, doubled for every stop in the last 6 hours (up to 2 hours),
+    so it can't keep flapping on and off. timers is kept by the caller.
     """
-    deficit = solar_w is not None and load_w is not None and solar_w < load_w
     for l in loads:
         t = timers.setdefault(l["id"], {})
         r = result.get(l["id"])
@@ -92,6 +95,7 @@ def apply_stop_rules(loads: list[dict], result: dict[str, dict], timers: dict[st
         dmin, xmin = float(l.get("stop_deficit_min") or 0), float(l.get("stop_discharge_min") or 0)
         thr = float(l.get("discharge_w", 200) or 0)
         discharging = battery_w is not None and battery_w < -thr
+        deficit = solar_w is not None and load_w is not None and solar_w < load_w - max(thr, 100)
         # count only while it runs
         for key, cond in (("deficit", deficit), ("discharge", discharging)):
             if l["running"] and cond:
@@ -100,13 +104,22 @@ def apply_stop_rules(loads: list[dict], result: dict[str, dict], timers: dict[st
                 t.pop(key, None)
         block = t.get("block_until")
         if block is not None and now < block and not l["running"]:
-            if r["grant"]:
+            if r["grant"] and (r.get("via_full") or not t.get("full_only")):
                 mins = max((block - now).total_seconds() / 60, 0)
                 result[l["id"]] = {"grant": False, "via_full": False, "why": f"{t.get('block_why', 'stopped')} – may start again in {mins:.0f} min"}
             continue
         if block is not None and now >= block:
             t.pop("block_until", None)
             t.pop("block_why", None)
+            t.pop("full_only", None)
+        if l["running"] and not r["grant"] and r["why"] != "not asking" and "block_until" not in t:
+            # stopped for lack of solar: don't let "battery full" start it again straight away
+            from datetime import timedelta  # noqa: PLC0415
+            recent = [x for x in t.get("stops", []) if (now - x).total_seconds() < 6 * 3600]
+            wait = min(10 * 2 ** len(recent), 120)
+            t["stops"] = [*recent, now]
+            t["block_until"], t["block_why"], t["full_only"] = now + timedelta(minutes=wait), "stopped: not enough solar", True
+            continue
         if not (r["grant"] and l["running"]):
             continue
         stop = None
@@ -116,9 +129,13 @@ def apply_stop_rules(loads: list[dict], result: dict[str, dict], timers: dict[st
             stop = (xmin, f"battery giving {abs(battery_w) / 1000:.1f} kW for {xmin:g} min")
         if stop:
             from datetime import timedelta  # noqa: PLC0415
+            recent = [x for x in t.get("stops", []) if (now - x).total_seconds() < 6 * 3600]
+            wait = min(stop[0] * 2 ** len(recent), 120)
+            t["stops"] = [*recent, now]
             result[l["id"]] = {"grant": False, "via_full": False, "why": f"stopped: {stop[1]}"}
-            t["block_until"] = now + timedelta(minutes=stop[0])
+            t["block_until"] = now + timedelta(minutes=wait)
             t["block_why"] = f"stopped: {stop[1]}"
+            t["full_only"] = False
             t.pop("deficit", None)
             t.pop("discharge", None)
     return result

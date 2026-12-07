@@ -183,7 +183,7 @@ At the top, a live picture shows the pool and its equipment: water flows from th
 - **Start when spare solar is above** – how much spare solar is needed before the pump starts (for example 1000 W).
 - **Keep running while above** – it keeps running until spare solar drops below this (for example 500 W).
 - **Run hours per day** – it stops once it has run this long today. 0 = no limit.
-- **Stop when solar is below the house load for** – if the panels give less than the whole house uses for this many minutes, the pump stops. A passing cloud doesn't count.
+- **Stop when solar is below the house load for** – if the panels give less than the whole house uses for this many minutes, the pump stops. A passing cloud doesn't count, and neither does a small top-up from the battery (under the *battery giving more than* watts). If it has to stop for lack of sun, it waits 10 min before trying again, then 20, 40, up to 2 hours – so on a day without enough sun it doesn't switch on and off all day.
 - **Stop when the battery gives more than … W for … min** – stops the pump if the battery starts feeding the house.
 - After one of these stops it waits the same time before trying again. Tap **Save** after changing a number.
 - **Solar hours:** the pump only runs on solar inside these times.
