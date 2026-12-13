@@ -32,7 +32,8 @@ class AlarmsController:
         self.rules: list[dict] = []
         self.targets: list[str] = []          # notify services, e.g. "mobile_app_wynand"
         self.history: list[dict] = []
-        self.dev_log: list[dict] = []          # every inverter / battery alarm on its own: start, end, worst level
+        self.dev_log: list[dict] = []
+        self.telegram: dict = {"status": True, "control": False}   # answer /status etc.; allow /pool on, /water … from Telegram          # every inverter / battery alarm on its own: start, end, worst level
         self.state: dict[str, dict] = {}      # rule id -> {since, active, acked, text, at}
         self._unsub: CALLBACK_TYPE | None = None
 
@@ -61,6 +62,7 @@ class AlarmsController:
         # drop lines older versions logged for states that mean "fine" (e.g. Victron's "no_alarm")
         self.dev_log = [e for e in data.get("dev_log", []) if _st(e.get("state"))][-DEV_LOG_MAX:]
         self._log_checked = False
+        self.telegram = {**self.telegram, **(data.get("telegram") or {})}
         self._unsub = async_track_time_interval(self.hass, self._tick, TICK)
 
     async def async_stop(self) -> None:
@@ -70,7 +72,7 @@ class AlarmsController:
         await self.store.async_save(self._data())
 
     def _data(self) -> dict:
-        return {"rules": self.rules, "targets": self.targets, "history": self.history[-50:], "dev_log": self.dev_log[-DEV_LOG_MAX:], "added": getattr(self, "_added", list(ADDED_ON))}
+        return {"rules": self.rules, "targets": self.targets, "history": self.history[-50:], "dev_log": self.dev_log[-DEV_LOG_MAX:], "telegram": self.telegram, "added": getattr(self, "_added", list(ADDED_ON))}
 
     def _save(self) -> None:
         self.store.async_delay_save(self._data, 2)
@@ -245,6 +247,9 @@ class AlarmsController:
             if level == "critical":   # louder on phones (iOS critical / Android high priority)
                 data["data"] = {"push": {"sound": {"name": "default", "critical": 1, "volume": 1.0}}, "ttl": 0, "priority": "high"}
             try:
+                if svc.startswith("notify."):   # a notify entity, e.g. a Telegram chat
+                    await self.hass.services.async_call("notify", "send_message", {"entity_id": svc, "title": title, "message": msg}, blocking=False)
+                    continue
                 await self.hass.services.async_call("notify", svc, data, blocking=False)
             except Exception as err:  # noqa: BLE001
                 _LOGGER.warning("Hamlet Home alarm: could not notify %s: %s", svc, err)
@@ -273,8 +278,21 @@ class AlarmsController:
         await self._push("Hamlet Home test alarm", "This is how alarms will reach this phone.", "warning")
 
     def notify_options(self) -> list[str]:
+        """Phones (notify services) and notify entities such as Telegram chats."""
         svcs = self.hass.services.async_services().get("notify", {})
-        return sorted(s for s in svcs if s not in ("persistent_notification", "send_message", "notify"))
+        ents = [st.entity_id for st in self.hass.states.async_all("notify")]
+        return sorted(s for s in svcs if s not in ("persistent_notification", "send_message", "notify")) + sorted(ents)
+
+    def notify_names(self) -> dict[str, str]:
+        return {st.entity_id: st.attributes.get("friendly_name") or st.entity_id for st in self.hass.states.async_all("notify")}
+
+    def save_telegram(self, new: dict, admin: bool) -> None:
+        for k in ("status", "control"):
+            if k in new:
+                if k == "control" and not admin:
+                    raise ValueError("Only an admin can allow control from Telegram")
+                self.telegram[k] = bool(new[k])
+        self.store.async_delay_save(self._data, 1)
 
     # ------------------------------------------------------------ snapshot
     def snapshot(self, full: bool = False) -> dict:
@@ -290,6 +308,7 @@ class AlarmsController:
             out.update(rules=self.rules, targets=self.targets, history=list(reversed(self.history))[:20],
                        dev_log=list(reversed(self.dev_log)), dev_watched=(ctx.get("device_alarms") or {}).get("watched", 0),
                        presets={k: {kk: vv for kk, vv in v.items()} for k, v in al.PRESETS.items()},
-                       available=self.available(ctx), notify_options=self.notify_options(),
+                       available=self.available(ctx), notify_options=self.notify_options(), notify_names=self.notify_names(),
+                       telegram={**self.telegram, "bot": "telegram_bot" in self.hass.config.components},
                        geysers=[{"entry_id": g["entry_id"], "name": g["name"]} for g in ctx["geysers"]])
         return out

@@ -54,6 +54,9 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     hass.data[DOMAIN]["controls"] = ctrl
     alarms = AlarmsController(hass, entry, notify=controller._notify)
     hass.data[DOMAIN]["alarms"] = alarms
+    from .telegram_commands import TelegramCommands  # noqa: PLC0415
+    telegram = TelegramCommands(hass, alarms)
+    hass.data[DOMAIN]["telegram"] = telegram
     await controller.async_start()
     await irrigation.async_start()
     await water.async_start()
@@ -61,6 +64,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     await solar.async_start()
     await ctrl.async_start()
     await alarms.async_start()
+    telegram.start()
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
     await _async_register_panel(hass, entry)
     entry.async_on_unload(entry.add_update_listener(_async_reload))
@@ -76,6 +80,8 @@ async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     if ok:
         controller: EnergyController = hass.data[DOMAIN].pop("controller")
         await controller.async_stop()
+        if (tg := hass.data[DOMAIN].pop("telegram", None)) is not None:
+            tg.stop()
         await hass.data[DOMAIN].pop("solar").async_stop()
         await hass.data[DOMAIN].pop("water").async_stop()
         await hass.data[DOMAIN].pop("irrigation").async_stop()
@@ -567,13 +573,16 @@ async def ws_alarms(hass, connection, msg):
     connection.send_result(msg["id"], hass.data[DOMAIN]["alarms"].snapshot(full=True))
 
 
-@websocket_api.websocket_command({vol.Required("type"): f"{DOMAIN}/alarms_save", vol.Required("rules"): list, vol.Optional("targets"): list})
+@websocket_api.websocket_command({vol.Required("type"): f"{DOMAIN}/alarms_save", vol.Required("rules"): list, vol.Optional("targets"): list,
+                                  vol.Optional("telegram"): dict})
 @websocket_api.async_response
 async def ws_alarms_save(hass, connection, msg):
     if _controller(hass, connection, msg) is None:
         return
     a: AlarmsController = hass.data[DOMAIN]["alarms"]
     try:
+        if "telegram" in msg:
+            a.save_telegram(msg["telegram"], connection.user.is_admin)
         await a.async_save(msg["rules"], msg.get("targets"))
     except ValueError as err:
         connection.send_error(msg["id"], "invalid", str(err))

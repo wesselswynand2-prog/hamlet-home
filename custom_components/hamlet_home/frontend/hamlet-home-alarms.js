@@ -162,15 +162,17 @@ class HamletHomeAlarms extends HTMLElement {
             ${Object.entries(d.presets).map(([k, p]) => `<option value="${k}">${esc(k === "sensor" ? "Own alarm (any sensor or switch)" : p.name)}</option>`).join("")}</select></div>
         <div class="bar"><span class="msg" id="msg"></span><button class="btn" data-a="reset" id="resetbtn" disabled>Discard</button><button class="btn primary" data-a="save" id="savebtn" disabled>Save alarms</button></div>
       </section>
-      <section class="card s4"><h2><ha-icon icon="mdi:cellphone-message"></ha-icon>Send to phones</h2>
+      <section class="card s4"><h2><ha-icon icon="mdi:cellphone-message"></ha-icon>Send to phones &amp; Telegram</h2>
         ${d.notify_options.length ? `<div id="targets"></div><div style="margin-top:8px"><button class="btn sm" data-a="test">Send a test</button> <span class="msg" id="tmsg"></span></div>`
           : `<p class="muted small" style="margin:0">No phones found. Install the Home Assistant app on the phone and log in – it then shows up here.</p>`}
         <p class="muted small">Alarms always pop up in this app and in Home Assistant's notifications. Critical alarms ring loudly on phones that allow it.</p>
         <h2 style="margin-top:18px"><ha-icon icon="mdi:history"></ha-icon>Recent</h2>
         <div class="hist">${d.history.length ? d.history.map((h) => `<div><i style="background:${(LEVEL[h.level] || LEVEL.info)[0]}"></i><span><b>${esc(h.name)}</b> · ${esc(when(h.at))}${h.cleared ? ` · cleared ${esc(when(h.cleared))}` : " · <b>still on</b>"}<br><span class="muted">${esc(h.text)}</span></span></div>`).join("") : `<span class="muted">No alarms yet.</span>`}</div>
       </section>
+      <section class="card" id="tgcard"></section>
       <section class="card" id="logcard" hidden><h2><ha-icon icon="mdi:clipboard-text-clock-outline"></ha-icon>Inverter &amp; battery log <span class="sub">every alarm the inverter, battery and chargers reported · kept for a year</span></h2><div id="logbody"></div></section>`;
     this._renderRules();
+    this._renderTelegram();
     this._renderLog();
     if (this._wantLog) requestAnimationFrame(() => this.showLog());
     this._renderTargets();
@@ -190,10 +192,45 @@ class HamletHomeAlarms extends HTMLElement {
         <div class="muted small">${l} · since ${esc(dateTime(x.since))} (${esc(ago(x.since))})${x.acked ? " · seen" : ""}</div></div></div>`; }).join("");
   }
 
+  _renderTelegram() {
+    const el = this.shadowRoot.getElementById("tgcard"); if (!el) return;
+    const tg = this._d.telegram || {}, admin = !!this._hass?.user?.is_admin;
+    const sw = (k, label, hint, dis) => `<label class="tg" style="align-items:flex-start"><span class="sw"><input type="checkbox" data-tg="${k}" ${tg[k] ? "checked" : ""} ${dis ? "disabled" : ""}><span></span></span>
+      <span>${label}<br><span class="muted small">${hint}</span></span></label>`;
+    const cmds = [["/status", "solar, battery (time left), grid, geyser, pool, tank"], ["/alarms", "alarms on now + last inverter / battery alarms"], ["/ok", "mark alarms as seen"],
+      ["/pool on · off · auto · solar", "pool pump"], ["/geyser boost · on · off · auto", "geyser (add the name if you have more)"], ["/water lawn 10", "water a valve for 10 min · /water lists them"], ["/stop", "stop all watering"]];
+    el.innerHTML = `<h2><ha-icon icon="mdi:send"></ha-icon>Telegram <span class="sub">alarms in Telegram, and ask or tell the house from anywhere</span></h2>
+      <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:18px">
+        <div>${tg.bot ? `${sw("status", "Answer questions", "/status, /alarms … from allowed Telegram chats")}
+          ${sw("control", "Allow control", admin ? "pool, geyser and watering from Telegram – only for chats you trust" : "only an admin can change this", !admin)}
+          <p class="muted small">To get alarms in Telegram too, tick the ✈️ chat under <b>Send to phones &amp; Telegram</b> and save.</p>`
+          : `<p style="margin:0 0 8px"><b>Set up the Telegram bot first</b> (once):</p>
+          <ol class="muted small" style="margin:0;padding-left:18px;line-height:1.6">
+            <li>In Telegram, message <b>@BotFather</b>, send <b>/newbot</b>, pick a name – copy the token it gives.</li>
+            <li>Message <b>@userinfobot</b> to get your chat ID (a number).</li>
+            <li>Home Assistant → Settings → Devices &amp; services → <b>Add integration → Telegram bot</b>. Choose <i>Polling</i>, paste the token.</li>
+            <li>On the Telegram bot integration: <b>⋮ → Add allowed chat ID</b>, enter your number. Add each person (or a group) the same way.</li>
+            <li>Open your new bot in Telegram and press <b>Start</b>. Come back here – the switches show up.</li></ol>`}
+          <span class="msg" id="tgmsg"></span></div>
+        <div><div class="muted small" style="margin-bottom:6px">Send these to your bot (or tap the buttons it shows):</div>
+          ${cmds.map(([c, h]) => `<div style="display:flex;flex-wrap:wrap;column-gap:10px;row-gap:2px;padding:5px 0;border-top:1px solid var(--line);font-size:13px"><code style="flex:0 0 auto;min-width:170px">${esc(c)}</code><span class="muted" style="flex:1 1 180px">${esc(h)}</span></div>`).join("")}</div>
+      </div>`;
+  }
+
+  async _saveTelegram(k, v) {
+    const m = this.shadowRoot.getElementById("tgmsg");
+    try {
+      const d = await this._hass.callWS({ type: `${DOMAIN}/alarms_save`, rules: this._d.rules, targets: this._d.targets, telegram: { [k]: v } });
+      this._d.telegram = { ...(this._d.telegram || {}), ...d.telegram };
+      if (m) m.textContent = "Saved";
+    } catch (e) { if (m) m.textContent = e.message || "Could not save"; }
+    this._renderTelegram();
+  }
+
   _renderTargets() {
     const el = this.shadowRoot.getElementById("targets"); if (!el) return;
     el.innerHTML = this._d.notify_options.map((t) => `<label class="tg"><span class="sw"><input type="checkbox" data-t="${esc(t)}" ${this._targets.includes(t) ? "checked" : ""}><span></span></span>
-      ${esc(t.replace(/^mobile_app_/, "").replace(/_/g, " "))}</label>`).join("");
+      ${t.startsWith("notify.") ? `${/telegram/i.test(t) ? "✈️ " : ""}${esc((this._d.notify_names || {})[t] || t)}` : esc(t.replace(/^mobile_app_/, "").replace(/_/g, " "))}</label>`).join("");
   }
 
   _renderRules() {
@@ -239,6 +276,7 @@ class HamletHomeAlarms extends HTMLElement {
 
   _input(ev, changed) {
     const t = ev.target;
+    if (t.dataset?.tg) { if (changed) this._saveTelegram(t.dataset.tg, t.checked); return; }
     if (t.id === "logdev") { if (changed) { this._logDev = t.value; this._renderLog(); } return; }
     if (t.id === "addtype" && changed && t.value) {
       const p = this._d.presets[t.value];
