@@ -40,7 +40,7 @@ class HamletHomeCard extends HTMLElement {
     if (!this._cfg || !this._hass || this._el || this._loading) return;
     this._loading = true;
     try {
-      if (!customElements.get("hamlet-home-panel")) await import(`/hamlet_home_static/hamlet-home-panel.js?v=${V}`);
+      if (!customElements.get("hamlet-home-panel")) await import(V ? `/hamlet_home_static_v${V}/hamlet-home-panel.js?v=${V}` : "/hamlet_home_static/hamlet-home-panel.js");
       const el = document.createElement("hamlet-home-panel");
       el.embed = this._cfg.view;
       el.narrow = true;

@@ -103,7 +103,10 @@ async def _async_register_panel(hass: HomeAssistant, entry: ConfigEntry) -> None
     data = hass.data[DOMAIN]
     if not data.get("_static"):
         await hass.http.async_register_static_paths(
-            [StaticPathConfig(STATIC_URL, str(Path(__file__).parent / "frontend"), cache_headers=False)])
+            [StaticPathConfig(STATIC_URL, str(Path(__file__).parent / "frontend"), cache_headers=False),
+             # the same files under the version: every update gets new addresses, so a browser never mixes an old
+             # helper file (imported by a relative path) with a new page
+             StaticPathConfig(f"{STATIC_URL}_v{VERSION}", str(Path(__file__).parent / "frontend"), cache_headers=True)])
         data["_static"] = True
     if not data.get("_card"):   # the dashboard card (custom:hamlet-home-card): added to the dashboard resources
         data["_card"] = True
@@ -124,7 +127,7 @@ async def _async_register_panel(hass: HomeAssistant, entry: ConfigEntry) -> None
         hass,
         frontend_url_path=PANEL_URL_PATH,
         webcomponent_name=PANEL_COMPONENT,
-        module_url=f"{STATIC_URL}/hamlet-home-panel.js?v={VERSION}",
+        module_url=f"{STATIC_URL}_v{VERSION}/hamlet-home-panel.js?v={VERSION}",
         sidebar_title=title,
         sidebar_icon=icon,
         require_admin=False,

@@ -97,7 +97,7 @@ class HamletHomeHelp extends HTMLElement {
 
   async _load() {
     let md = "";
-    try { const r = await fetch(`/hamlet_home_static/guide.md?v=${VERSION}`); md = await r.text(); }
+    try { const r = await fetch(`/hamlet_home_static_v${VERSION}/guide.md?v=${VERSION}`); md = await r.text(); }
     catch (e) { md = "## Help\n\nThe guide couldn't load – check the connection and try again."; }
     this._sections = render(md);
     this.shadowRoot.innerHTML = `<style>${STYLE}</style>
@@ -122,7 +122,7 @@ class HamletHomeHelp extends HTMLElement {
       ${c.note ? `<p>${esc(c.note)}</p>` : ""}`;
     const none = !phone && !email;
     const top = this.shadowRoot.getElementById("contact-top");
-    if (top) top.innerHTML = `<img class="logo" src="/hamlet_home_static/logo.png?v=${VERSION}" alt="Hamlet Elektries" height="40"><h2>Need help?</h2><p>Contact <b>${esc(name)}</b>. Say which tab you're on and what its status line says, or send a screenshot.</p>
+    if (top) top.innerHTML = `<img class="logo" src="/hamlet_home_static_v${VERSION}/logo.png?v=${VERSION}" alt="Hamlet Elektries" height="40"><h2>Need help?</h2><p>Contact <b>${esc(name)}</b>. Say which tab you're on and what its status line says, or send a screenshot.</p>
       ${none ? `<p class="muted small">${admin ? "Add your phone and email below (Contact your installer) so clients can reach you." : "Ask your installer for their contact details."}</p>` : lines}
       <div class="call">${tel ? `<a class="btn primary" href="tel:${esc(tel)}"><ha-icon icon="mdi:phone"></ha-icon>Call</a>` : ""}
         ${tel ? `<a class="btn" href="https://wa.me/${esc(tel.replace(/^0/, "27").replace(/^\+/, ""))}" target="_blank" rel="noopener"><ha-icon icon="mdi:whatsapp"></ha-icon>WhatsApp</a>` : ""}

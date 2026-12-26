@@ -427,7 +427,7 @@ class HamletHomePanel extends HTMLElement {
         <div id="apoplist"></div><div class="apbtns"><button class="apb" id="apopen">Alarm settings</button><button class="apb primary" id="apok">OK, seen</button></div></div></div>
       <main id="main"><div class="loading">Loading…</div></main>
       <footer class="foot"><button class="footbtn" id="footbtn" title="Help and contact details">
-        <span>Installed and supported by</span><img src="/hamlet_home_static/logo.png?v=${VERSION}" alt="Hamlet Elektries" height="26" loading="lazy"></button></footer>`;
+        <span>Installed and supported by</span><img src="/hamlet_home_static_v${VERSION}/logo.png?v=${VERSION}" alt="Hamlet Elektries" height="26" loading="lazy"></button></footer>`;
     const mb = document.createElement("ha-menu-button");
     mb.hass = this._hass; mb.narrow = this._narrow;
     root.getElementById("menu").appendChild(mb);
@@ -555,7 +555,7 @@ class HamletHomePanel extends HTMLElement {
     // the Weather tab's solar forecast card, also shown here (hides itself without a forecast sensor)
     if (!this._weather) return;
     if (!customElements.get("hamlet-home-weather")) {
-      try { await import(`/hamlet_home_static/hamlet-home-weather.js?v=${VERSION}`); } catch (e) { return; }
+      try { await import(`/hamlet_home_static_v${VERSION}/hamlet-home-weather.js?v=${VERSION}`); } catch (e) { return; }
     }
     const holder = this.shadowRoot.getElementById("solfc");
     if (!holder || this._tab !== "energy" || holder.firstChild) return;
@@ -598,7 +598,7 @@ class HamletHomePanel extends HTMLElement {
   async _buildModule(name) {
     this._main.innerHTML = `<div class="loading">Loading ${name}…</div>`;
     if (!customElements.get(`hamlet-home-${name}`)) {
-      try { await import(`/hamlet_home_static/hamlet-home-${name}.js?v=${VERSION}`); }
+      try { await import(`/hamlet_home_static_v${VERSION}/hamlet-home-${name}.js?v=${VERSION}`); }
       catch (e) { this._main.innerHTML = `<div class="card loading">This page couldn't load – restart Home Assistant after updating, then refresh.</div>`; return; }
     }
     if (this._tab !== name) return;
@@ -613,7 +613,7 @@ class HamletHomePanel extends HTMLElement {
   async _buildControls() {
     this._main.innerHTML = `<div class="loading">Loading controls…</div>`;
     if (!customElements.get("hamlet-home-controls")) {
-      try { await import(`/hamlet_home_static/hamlet-home-controls.js?v=${VERSION}`); }
+      try { await import(`/hamlet_home_static_v${VERSION}/hamlet-home-controls.js?v=${VERSION}`); }
       catch (e) { this._main.innerHTML = `<div class="card loading">Controls couldn't load – restart Home Assistant after updating, then refresh.</div>`; return; }
     }
     if (this._tab !== "controls") return;
@@ -739,7 +739,7 @@ class HamletHomePanel extends HTMLElement {
   async _renderBlocks() {
     const box = this.shadowRoot.getElementById("flow"); if (!box) return;
     if (!customElements.get("hamlet-home-blocks")) {
-      if (!this._blocksLoading) this._blocksLoading = import(`/hamlet_home_static/hamlet-home-blocks.js?v=${VERSION}`).catch(() => null);
+      if (!this._blocksLoading) this._blocksLoading = import(`/hamlet_home_static_v${VERSION}/hamlet-home-blocks.js?v=${VERSION}`).catch(() => null);
       await this._blocksLoading;
       if (!customElements.get("hamlet-home-blocks")) { this._fstyle = "circles"; return this._renderFlow(); }
     }
@@ -754,7 +754,7 @@ class HamletHomePanel extends HTMLElement {
   async _renderScene() {
     const box = this.shadowRoot.getElementById("flow"); if (!box) return;
     if (!customElements.get("hamlet-home-scene")) {
-      if (!this._sceneLoading) this._sceneLoading = import(`/hamlet_home_static/hamlet-home-scene.js?v=${VERSION}`).catch(() => null);
+      if (!this._sceneLoading) this._sceneLoading = import(`/hamlet_home_static_v${VERSION}/hamlet-home-scene.js?v=${VERSION}`).catch(() => null);
       await this._sceneLoading;
       if (!customElements.get("hamlet-home-scene")) { this._fstyle = "blocks"; return this._renderFlow(); }
     }
@@ -1441,7 +1441,7 @@ Object.assign(HamletHomePanel.prototype, {
   async _buildProperty() {
     this._main.innerHTML = `<section class="card" style="grid-column:1/-1"><h2><ha-icon icon="mdi:home-variant-outline"></ha-icon>Property <span class="sub" id="propsub"></span></h2><div id="propbox"></div></section>`;
     if (!customElements.get("hamlet-home-property")) {
-      try { await import(`/hamlet_home_static/hamlet-home-property.js?v=${VERSION}`); } catch (e) {
+      try { await import(`/hamlet_home_static_v${VERSION}/hamlet-home-property.js?v=${VERSION}`); } catch (e) {
         this.shadowRoot.getElementById("propbox").innerHTML = `<div class="muted small">Couldn't load the property view – refresh the page.</div>`; return;
       }
     }
@@ -1470,7 +1470,7 @@ Object.assign(HamletHomePanel.prototype, {
     this._wShown = {}; this._poolDirty = false;
     this._renderWater();
     if (!customElements.get("hamlet-home-devices")) {
-      try { await import(`/hamlet_home_static/hamlet-home-devices.js?v=${VERSION}`); } catch (e) { return; }
+      try { await import(`/hamlet_home_static_v${VERSION}/hamlet-home-devices.js?v=${VERSION}`); } catch (e) { return; }
     }
     const holder = this.shadowRoot.getElementById("pooldevs");
     if (this._tab !== "pool" || !holder) return;
@@ -2192,7 +2192,7 @@ Object.assign(HamletHomePanel.prototype, {
   async _renderGarden() {
     const box = this.shadowRoot.getElementById("gardenbox"); if (!box) return;
     if (!customElements.get("hamlet-home-garden")) {
-      if (!this._gardenLoading) this._gardenLoading = import(`/hamlet_home_static/hamlet-home-garden.js?v=${VERSION}`).catch(() => null);
+      if (!this._gardenLoading) this._gardenLoading = import(`/hamlet_home_static_v${VERSION}/hamlet-home-garden.js?v=${VERSION}`).catch(() => null);
       await this._gardenLoading;
       if (!customElements.get("hamlet-home-garden")) { box.innerHTML = `<div class="muted small">Couldn't load the garden view – refresh the page, or use Classic.</div>`; return; }
     }
