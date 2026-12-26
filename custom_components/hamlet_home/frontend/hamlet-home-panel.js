@@ -362,7 +362,7 @@ input[type=text] { width: 220px; max-width: 100%; }
 // Parts of the app that a dashboard card can show (custom:hamlet-home-card, view: …): tab + optionally one section of it
 const EMBED = {
   energy: { tab: "energy" }, flow: { tab: "energy", only: "flowcard" }, today: { tab: "energy", only: "todaycard" },
-  property: { tab: "property" }, costs: { tab: "costs" }, weather: { tab: "weather" },
+  property: { tab: "property" }, costs: { tab: "costs" }, weather: { tab: "weather" }, wind: { tab: "weather" },
   garden: { tab: "water", only: "wgarden" }, irrigation: { tab: "water" }, pump: { tab: "pump" }, booster: { tab: "pump", only: "wpump" },
   pool: { tab: "pool" }, geyser: { tab: "geyser" }, devices: { tab: "devices" }, controls: { tab: "controls" }, alarms: { tab: "alarms" },
 };
@@ -603,6 +603,7 @@ class HamletHomePanel extends HTMLElement {
     }
     if (this._tab !== name) return;
     const el = document.createElement(`hamlet-home-${name}`);
+    if (name === "weather" && this._embed === "wind") el.setAttribute("section", "wind");
     el.hass = this._hass;
     this._main.innerHTML = "";
     this._main.appendChild(el);

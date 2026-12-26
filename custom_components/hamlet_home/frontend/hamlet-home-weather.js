@@ -24,6 +24,41 @@ function rainConv(v, from, to) { if (num(v) === null) return null; if (to === "a
 function windConv(v, from, to) { if (num(v) === null) return null; if (to === "auto" || !WIND[from] || !WIND[to]) return Number(v); return (Number(v) * WIND[from]) / WIND[to]; }
 const fmt = (v, d = 0) => (num(v) === null ? "–" : Number(v).toFixed(d));
 
+// Beaufort scale (km/h): upper limit, name, what it feels like, colour
+const BFT = [
+  [1, "Calm", "Smoke rises straight up", "#9aa5b1"],
+  [6, "Light air", "Smoke drifts; wind vanes barely move", "#7cc4e8"],
+  [12, "Light breeze", "Felt on the face; leaves rustle", "#4fb3d9"],
+  [20, "Gentle breeze", "Leaves and twigs move; light flags stand out", "#3fb68b"],
+  [29, "Moderate breeze", "Raises dust and paper; small branches move", "#8cc63f"],
+  [39, "Fresh breeze", "Small leafy trees sway", "#e3c13b"],
+  [50, "Strong breeze", "Large branches move; umbrellas struggle", "#f39c32"],
+  [62, "Near gale", "Whole trees move; walking against it is awkward", "#e8622c"],
+  [1e9, "Gale or stronger", "Twigs snap; damage to trees and roofs starts", "#c8324a"],
+];
+const BFT_RANGE = ["< 1", "1–5", "6–11", "12–19", "20–28", "29–38", "39–49", "50–61", "62+"];
+const bftOf = (kmh) => (kmh === null || kmh === undefined ? null : BFT.findIndex(([m]) => kmh < m));
+
+// a little yard: tree, windsock, chimney smoke, streaks and the anemometer – all moved by CSS variables
+function windScene() {
+  const streak = (i) => `<line class="ws-streak" x1="0" y1="${30 + i * 17}" x2="${26 + (i % 3) * 10}" y2="${30 + i * 17}" style="--i:${i}"/>`;
+  return `<svg class="wscene" id="wscene" viewBox="0 0 300 170" role="img" aria-label="Wind picture">
+    <g id="wflip" class="ws-flip">
+      <g class="ws-streaks">${[0, 1, 2, 3, 4, 5].map(streak).join("")}</g>
+      <rect x="0" y="150" width="300" height="20" rx="4" class="ws-ground"/>
+      <g class="ws-house"><rect x="214" y="112" width="58" height="38" class="ws-wall"/><path d="M208 114 L243 88 L278 114 Z" class="ws-roof"/>
+        <rect x="258" y="90" width="9" height="18" class="ws-chim"/><rect x="236" y="128" width="12" height="22" class="ws-door"/>
+        <g class="ws-smoke">${[0, 1, 2, 3].map((i) => `<circle cx="262" cy="86" r="${4 + i}" style="--i:${i}"/>`).join("")}</g></g>
+      <g class="ws-tree"><rect x="113" y="104" width="8" height="46" rx="3" class="ws-trunk"/>
+        <g class="ws-crown"><circle cx="117" cy="82" r="24"/><circle cx="100" cy="96" r="16"/><circle cx="134" cy="96" r="16"/><circle cx="117" cy="62" r="15"/></g></g>
+      <g class="ws-sock"><line x1="178" y1="150" x2="178" y2="78" class="ws-pole"/>
+        <g class="ws-sockbody"><path d="M178 78 L192 80 L192 92 L178 94 Z" fill="#e34948"/><path d="M192 80 L205 82 L205 90 L192 92 Z" fill="#f4f4f4"/>
+          <path d="M205 82 L217 84 L217 88 L205 90 Z" fill="#e34948"/><path d="M217 84 L228 85.5 L228 86.5 L217 88 Z" fill="#f4f4f4"/></g></g>
+      <g transform="translate(-8 0)">${anemoSvg(40, 150, 1.05, "wanemo")}</g>
+    </g>
+  </svg>`;
+}
+
 const STYLE = WIND_CSS + `
 .windgrid { display: grid; grid-template-columns: 150px minmax(0, 1fr); gap: 16px; align-items: center; }
 @media (max-width: 520px) { .windgrid { grid-template-columns: 110px minmax(0, 1fr); } }
@@ -33,6 +68,51 @@ const STYLE = WIND_CSS + `
 .wrow { display: flex; flex-wrap: wrap; gap: 6px 16px; margin-top: 8px; font-size: 14px; }
 .wrow b { font-weight: 600; }
 .rose { width: 64px; height: 64px; }
+/* wind card */
+.wtop { display: grid; grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr); gap: 18px; align-items: center; }
+@media (max-width: 640px) { .wtop { grid-template-columns: 1fr; } }
+.wscene { width: 100%; height: auto; display: block; max-height: 220px; }
+.ws-flip { transform-box: view-box; transform-origin: 150px 85px; transition: transform .8s ease; }
+.ws-ground { fill: color-mix(in srgb, #5aa64a 70%, var(--card)); }
+.ws-wall { fill: color-mix(in srgb, #e9dcc6 85%, var(--card)); } .ws-roof { fill: #a0492f; } .ws-chim { fill: #8a3c27; } .ws-door { fill: #6b4a33; }
+.ws-trunk { fill: #7a5536; } .ws-crown circle { fill: #3f9a4a; } .ws-crown circle:nth-child(2n) { fill: #4cab55; }
+.ws-pole { stroke: #6b7280; stroke-width: 3; stroke-linecap: round; }
+.ws-tree { transform-box: view-box; transform-origin: 117px 150px; animation: wsway var(--swd, 3s) ease-in-out infinite alternate; }
+@keyframes wsway { from { transform: rotate(calc(var(--sw, 0deg) * .25)); } to { transform: rotate(var(--sw, 0deg)); } }
+.ws-crown { transform-box: view-box; transform-origin: 117px 104px; animation: wleaf calc(var(--swd, 3s) * .45) ease-in-out infinite alternate; }
+@keyframes wleaf { to { transform: skewX(calc(var(--sw, 0deg) * -.6)); } }
+.ws-sockbody { transform-box: view-box; transform-origin: 178px 86px; transform: rotate(var(--droop, 80deg)); transition: transform 1.2s ease; }
+.ws-sockbody path { transform-box: view-box; transform-origin: 178px 86px; animation: wflut var(--flut, 1s) ease-in-out infinite alternate; }
+@keyframes wflut { to { transform: rotate(var(--flutA, 0deg)); } }
+.ws-smoke circle { fill: color-mix(in srgb, #9ca3af 60%, var(--card)); opacity: 0; animation: wsmoke 4s ease-out infinite; animation-delay: calc(var(--i) * 1s); }
+@keyframes wsmoke { 0% { opacity: .75; transform: translate(0, 0) scale(.6); } 100% { opacity: 0; transform: translate(var(--drift, 0px), var(--rise, -60px)) scale(1.8); } }
+.ws-streak { stroke: color-mix(in srgb, var(--primary-text-color) 35%, transparent); stroke-width: 2; stroke-linecap: round; opacity: 0;
+  animation: wstreak var(--std, 2s) linear infinite; animation-delay: calc(var(--i) * -.37s); }
+@keyframes wstreak { 0% { transform: translateX(-40px); opacity: 0; } 15% { opacity: .9; } 85% { opacity: .9; } 100% { transform: translateX(300px); opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { .ws-tree, .ws-crown, .ws-sockbody path, .ws-streak { animation: none; } .ws-smoke circle { animation-duration: 0s; opacity: .5; } }
+.wnum { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; }
+.wnum .big { font-size: 46px; font-weight: 300; line-height: 1; font-variant-numeric: tabular-nums; }
+.wnum .big small { font-size: 17px; color: var(--muted); margin-left: 4px; }
+.wnum .alt { color: var(--muted); font-size: 14px; font-variant-numeric: tabular-nums; }
+.wforce { display: flex; align-items: center; gap: 10px; margin-top: 10px; }
+.wforce .fb { flex: none; min-width: 44px; height: 44px; border-radius: 12px; display: grid; place-items: center; color: #fff; font-weight: 700; font-size: 20px;
+  background: var(--fc, #9aa5b1); text-shadow: 0 1px 2px rgba(0,0,0,.35); }
+.wforce .fn { font-size: 18px; font-weight: 500; } .wforce .ff { font-size: 13px; color: var(--muted); }
+.wrow { display: flex; flex-wrap: wrap; gap: 6px 16px; margin-top: 10px; font-size: 14px; }
+.bsteps { display: grid; grid-template-columns: repeat(9, minmax(0, 1fr)); gap: 4px; align-items: end; margin-top: 16px; }
+.bsteps .st { display: flex; flex-direction: column; align-items: center; gap: 3px; position: relative; }
+.bsteps .bar { width: 100%; border-radius: 4px 4px 2px 2px; background: var(--c); opacity: .28; transition: opacity .4s, transform .4s; }
+.bsteps .st.on .bar { opacity: 1; transform: scaleY(1.08); transform-origin: bottom; box-shadow: 0 0 0 2px var(--card), 0 0 0 4px var(--c); }
+.bsteps .st.past .bar { opacity: .6; }
+.bsteps .n { font-size: 13px; font-weight: 600; } .bsteps .st:not(.on) .n { color: var(--muted); font-weight: 400; }
+.bsteps .r { font-size: 11px; color: var(--muted); white-space: nowrap; }
+.bsteps .g { position: absolute; top: -16px; font-size: 11px; color: var(--muted); }
+@media (max-width: 520px) { .bsteps .r { display: none; } }
+details.btable { margin-top: 12px; font-size: 13px; } details.btable summary { cursor: pointer; color: var(--muted); }
+.btable .row { display: grid; grid-template-columns: 26px 1fr 70px; gap: 4px 10px; padding: 6px 4px; border-top: 1px solid var(--line); align-items: baseline; }
+.btable .row.on { background: color-mix(in srgb, var(--c) 18%, transparent); border-radius: 6px; }
+.btable .row b { font-weight: 600; } .btable .row .k { text-align: right; color: var(--muted); font-variant-numeric: tabular-nums; }
+.btable .row .f { grid-column: 2 / -1; color: var(--muted); }
 
 :host { display: contents; --c-hot: #d9531e; --c-cold: #2a78d6; --c-rain: #3d93d8; }
 :host([dark]) { --c-hot: #e8743b; --c-cold: #3987e5; --c-rain: #4fa3e6; }
@@ -130,7 +210,7 @@ class HamletHomeWeather extends HTMLElement {
     this._unsubs = null;
     this._ro?.disconnect();
   }
-  _queue() { if (!this._raf) this._raf = requestAnimationFrame(() => { this._raf = null; this._renderNow(); this._renderExtras(); this._renderWind(); }); }
+  _queue() { if (!this._raf) this._raf = requestAnimationFrame(() => { this._raf = null; if (!this._windOnly) { this._renderNow(); this._renderExtras(); } this._renderWind(); }); }
 
   // the client's own anemometer: speed, gust, direction, spinning cups
   _renderWind() {
@@ -140,13 +220,42 @@ class HamletHomeWeather extends HTMLElement {
     card.hidden = !ws;
     applyWind(this.shadowRoot, ws, "wanemo");
     if (!ws) return;
-    const v = ws.value ?? ws.gustValue, u = ws.value !== null ? ws.unit : ws.gustUnit;
-    this._set("wspeed", `${v === null ? "–" : v.toFixed(v < 10 ? 1 : 0)}<small>${esc(u)}</small>`);
-    this._set("wword", esc(windWord(ws.kmh ?? ws.gust)));
+    const kmh = ws.kmh ?? ws.gust, f = bftOf(kmh), gf = bftOf(ws.gust), b = BFT[f ?? 0];
+    const one = (v) => (v === null ? "–" : v.toFixed(v < 10 ? 1 : 0));
+    this._set("wspeed", `${one(kmh)}<small>km/h</small>`);
+    this._set("walt", kmh === null ? "" : `${(kmh / 3.6).toFixed(1)} m/s${ws.unit && !/km/i.test(ws.unit) && ws.value !== null ? ` · ${one(ws.value)} ${esc(ws.unit)}` : ""}`);
+    const fb = this.shadowRoot.getElementById("wfb");
+    if (fb) { fb.textContent = f === 8 ? "8+" : String(f ?? "–"); fb.style.setProperty("--fc", b[3]); fb.title = `Beaufort force ${f}`; }
+    this._set("wword", esc(f === 8 ? windWord(kmh) : b[1]));
+    this._set("wfeel", esc(b[2]));
     const dir = ws.deg !== null ? `<span>From <b>${compass(ws.deg)}</b> (${Math.round(ws.deg)}°)</span>` : "";
-    const gust = ws.gustValue !== null ? `<span>Gusts <b>${ws.gustValue.toFixed(ws.gustValue < 10 ? 1 : 0)} ${esc(ws.gustUnit)}</b></span>` : "";
+    const gust = ws.gust !== null ? `<span>Gusts <b>${one(ws.gust)} km/h</b>${gf !== null ? ` · force ${gf === 8 ? "8+" : gf}` : ""}</span>` : "";
     this._set("wrow", dir + gust);
     this._set("windsub", esc(ws.name));
+    // the steps: current lit, lower ones half, gust marked
+    this.shadowRoot.querySelectorAll("#bsteps .st").forEach((st) => {
+      const i = Number(st.dataset.b);
+      st.classList.toggle("on", i === f); st.classList.toggle("past", f !== null && i < f);
+      st.querySelector(".g").textContent = gf !== null && gf !== f && i === gf ? "gust ▲" : "";
+    });
+    this._set("btable", BFT.map((x, i) => `<div class="row ${i === f ? "on" : ""}" style="--c:${x[3]}"><b>${i === 8 ? "8+" : i}</b><span>${esc(x[1])}</span><span class="k">${BFT_RANGE[i]}</span><span class="f">${esc(x[2])}</span></div>`).join(""));
+    // the picture: tree sway, windsock, smoke and streaks follow the wind; it faces the way the wind blows
+    const sc = this.shadowRoot.getElementById("wscene"); if (!sc) return;
+    const k = kmh ?? 0, F = f ?? 0;
+    const set = (n, v) => sc.style.setProperty(n, v);
+    set("--sw", `${[0, 1, 2, 3.5, 5, 7, 9, 12, 15][F]}deg`);
+    set("--swd", `${Math.max(0.7, 3.4 - F * 0.32).toFixed(2)}s`);
+    set("--droop", `${Math.max(0, 82 - k * 3).toFixed(0)}deg`);
+    set("--flut", `${Math.max(0.18, 1.2 - k / 40).toFixed(2)}s`);
+    set("--flutA", `${Math.min(6, 1 + k / 10).toFixed(1)}deg`);
+    set("--drift", `${Math.min(70, k * 2.6).toFixed(0)}px`);
+    set("--rise", `${-Math.max(18, 60 - k * 1.2).toFixed(0)}px`);
+    set("--std", `${Math.max(0.45, 3 - k / 22).toFixed(2)}s`);
+    sc.querySelectorAll(".ws-streak").forEach((l, i) => { l.style.visibility = i < Math.min(6, F) ? "visible" : "hidden"; });
+    const flip = this.shadowRoot.getElementById("wflip");
+    if (flip) flip.style.transform = ws.deg !== null && Math.sin(ws.deg * Math.PI / 180) > 0.05 ? "scaleX(-1)" : "";
+    const vane = this.shadowRoot.getElementById("wanemo-vane");
+    if (vane && ws.deg !== null) vane.style.transform = "";   // the whole picture turns with the wind, so the vane must not turn again
   }
   _set(id, html) { const el = this.shadowRoot.getElementById(id); if (el && this._html[id] !== html) { this._html[id] = html; el.innerHTML = html; } }
 
@@ -154,6 +263,7 @@ class HamletHomeWeather extends HTMLElement {
     try { this._w = await this._hass.callWS({ type: `${DOMAIN}/weather` }); }
     catch (e) { this.shadowRoot.innerHTML = `<style>${STYLE}</style><div class="card empty">Weather couldn't load: ${esc(e.message || e)}</div>`; return; }
     if (!refresh || !this._built) this._build();
+    if (this._windOnly) return this._renderWind();
     this._renderNow(); this._renderSolar(); this._renderExtras(); this._renderSettings(); this._renderWind();
     if (!this._unsubs && !this._solarOnly) this._subscribe();
   }
@@ -176,6 +286,7 @@ class HamletHomeWeather extends HTMLElement {
   }
 
   get _solarOnly() { return this.getAttribute("section") === "solar"; }
+  get _windOnly() { return this.getAttribute("section") === "wind"; }
 
   _build() {
     this._built = true;
@@ -183,6 +294,18 @@ class HamletHomeWeather extends HTMLElement {
         <div class="${this._solarOnly ? "solgrid" : ""}"><div><div id="solar"></div><div id="extras" class="stats"></div></div><div>
         <div class="legend" id="sollegend"><span class="key"><i style="border-color:var(--c-solar)"></i>Your solar</span><span class="key"><i class="dash" style="border-color:var(--muted)"></i>Forecast</span><span class="key"><i class="box" style="background:color-mix(in srgb, var(--muted) 22%, transparent)"></i>Likely range</span></div>
         <div class="chartwrap" id="solchart"></div></div></div></section>`;
+    const windCard = `<section class="card" id="cwind" hidden><h2><ha-icon icon="mdi:weather-windy"></ha-icon>Wind at home <span class="sub" id="windsub"></span></h2>
+        <div class="wtop"><div>${windScene()}</div>
+          <div><div class="wnum"><span class="big" id="wspeed">–</span><span class="alt" id="walt"></span></div>
+            <div class="wforce"><span class="fb" id="wfb">–</span><div><div class="fn" id="wword"></div><div class="ff" id="wfeel"></div></div></div>
+            <div class="wrow" id="wrow"></div></div></div>
+        <div class="bsteps" id="bsteps">${BFT.map((b, i) => `<div class="st" data-b="${i}" style="--c:${b[3]}"><span class="g"></span><span class="bar" style="height:${8 + i * 6}px"></span><span class="n">${i === 8 ? "8+" : i}</span><span class="r">${BFT_RANGE[i]}</span></div>`).join("")}</div>
+        <details class="btable"><summary>What the levels mean (Beaufort scale, km/h)</summary><div id="btable"></div></details></section>`;
+    if (this.getAttribute("section") === "wind") {
+      this.shadowRoot.innerHTML = `<style>${STYLE}</style>${windCard}`;
+      this._renderWind();
+      return;
+    }
     if (this._solarOnly) {
       this.shadowRoot.innerHTML = `<style>${STYLE}</style>${solarCard}`;
       this._ro = new ResizeObserver(() => this._renderSolarChart());
@@ -192,9 +315,7 @@ class HamletHomeWeather extends HTMLElement {
     this.shadowRoot.innerHTML = `<style>${STYLE}</style>
       <section class="card s7" id="cnow"><div id="now"></div><div id="nowstats" class="stats"></div></section>
       ${solarCard}
-      <section class="card" id="cwind" hidden><h2><ha-icon icon="mdi:weather-windy"></ha-icon>Wind at home <span class="sub" id="windsub"></span></h2>
-        <div class="windgrid"><svg viewBox="0 0 120 110" aria-hidden="true">${anemoSvg(60, 104, 1.25, "wanemo")}</svg>
-        <div><div class="wbig" id="wspeed"></div><div class="muted" id="wword"></div><div class="wrow" id="wrow"></div></div></div></section>
+      ${windCard}
       <section class="card" id="cfc"><h2><ha-icon icon="mdi:calendar-week"></ha-icon>Forecast <span class="sub"><span class="seg" id="fcseg"></span></span></h2>
         <div class="fc" id="fc"><div class="empty">Loading forecast…</div></div>
         <div id="settings"></div></section>`;

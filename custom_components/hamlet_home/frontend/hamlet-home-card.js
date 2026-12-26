@@ -10,6 +10,7 @@ const VIEWS = [
   ["energy", "Energy – the whole Energy page"],
   ["costs", "Costs"],
   ["weather", "Weather"],
+  ["wind", "Wind – Beaufort scale, animated (needs your own wind sensor)"],
   ["garden", "Garden watering – valves, programs, hose tap"],
   ["irrigation", "Irrigation – the whole Irrigation page"],
   ["booster", "Booster pump – gauge, drawing, tank, borehole"],
