@@ -1,5 +1,5 @@
 // Hamlet Home – Weather tab: now, daily / hourly forecast, solar forecast vs actual.
-import { WIND_CSS, anemoSvg, windState, applyWind, windWord } from "./hamlet-home-sky.js";
+import { WIND_CSS, anemoSvg, windState, applyWind, windWord, TO_KMH } from "./hamlet-home-sky.js";
 const DOMAIN = "hamlet_home";
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const num = (v) => (v === null || v === undefined || v === "" || Number.isNaN(Number(v)) ? null : Number(v));
@@ -108,6 +108,19 @@ const STYLE = WIND_CSS + `
 .bsteps .r { font-size: 11px; color: var(--muted); white-space: nowrap; }
 .bsteps .g { position: absolute; top: -16px; font-size: 11px; color: var(--muted); }
 @media (max-width: 520px) { .bsteps .r { display: none; } }
+.whist { margin-top: 18px; border-top: 1px solid var(--line); padding-top: 14px; }
+.whist h3 { font-size: 14px; font-weight: 500; margin: 0 0 10px; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.whist h3 .seg { margin-left: auto; }
+.wsum { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 10px; }
+.wsum div { flex: 1 1 150px; border: 1px solid var(--line); border-radius: 10px; padding: 7px 10px; min-width: 0; }
+.wsum b { display: block; font-size: 18px; font-weight: 500; font-variant-numeric: tabular-nums; }
+.wsum span { font-size: 12px; color: var(--muted); }
+.wchart { position: relative; } .wchart svg { width: 100%; height: auto; display: block; overflow: visible; }
+.wchart .ax { font-size: 10px; fill: var(--muted); }
+.wchart .wtip { position: absolute; z-index: 2; top: 0; pointer-events: none; background: var(--card); border: 1px solid var(--line); border-radius: 8px; padding: 4px 8px; font-size: 12px;
+  white-space: nowrap; box-shadow: 0 2px 8px rgba(0,0,0,.12); transform: translateX(-50%); }
+.wkey { display: flex; gap: 14px; flex-wrap: wrap; font-size: 12px; color: var(--muted); margin-top: 6px; }
+.wkey i { display: inline-block; width: 14px; height: 3px; border-radius: 2px; vertical-align: middle; margin-right: 5px; }
 details.btable { margin-top: 12px; font-size: 13px; } details.btable summary { cursor: pointer; color: var(--muted); }
 .btable .row { display: grid; grid-template-columns: 26px 1fr 70px; gap: 4px 10px; padding: 6px 4px; border-top: 1px solid var(--line); align-items: baseline; }
 .btable .row.on { background: color-mix(in srgb, var(--c) 18%, transparent); border-radius: 6px; }
@@ -206,6 +219,8 @@ class HamletHomeWeather extends HTMLElement {
   connectedCallback() { this._timer = setInterval(() => this._load(true), 5 * 60 * 1000); }
   disconnectedCallback() {
     clearInterval(this._timer);
+    clearInterval(this._wrTimer); this._wrTimer = null;
+    this._wro?.disconnect();
     this._unsubs?.forEach((u) => u.then?.((f) => f && f()).catch?.(() => {}));
     this._unsubs = null;
     this._ro?.disconnect();
@@ -223,7 +238,7 @@ class HamletHomeWeather extends HTMLElement {
     const kmh = ws.kmh ?? ws.gust, f = bftOf(kmh), gf = bftOf(ws.gust), b = BFT[f ?? 0];
     const one = (v) => (v === null ? "–" : v.toFixed(v < 10 ? 1 : 0));
     this._set("wspeed", `${one(kmh)}<small>km/h</small>`);
-    this._set("walt", kmh === null ? "" : `${(kmh / 3.6).toFixed(1)} m/s${ws.unit && !/km/i.test(ws.unit) && ws.value !== null ? ` · ${one(ws.value)} ${esc(ws.unit)}` : ""}`);
+    this._set("walt", kmh === null ? "" : `${(kmh / 3.6).toFixed(1)} m/s${ws.unit && !/km|m\/s/i.test(ws.unit) && ws.value !== null ? ` · ${one(ws.value)} ${esc(ws.unit)}` : ""}`);
     const fb = this.shadowRoot.getElementById("wfb");
     if (fb) { fb.textContent = f === 8 ? "8+" : String(f ?? "–"); fb.style.setProperty("--fc", b[3]); fb.title = `Beaufort force ${f}`; }
     this._set("wword", esc(f === 8 ? windWord(kmh) : b[1]));
@@ -257,12 +272,135 @@ class HamletHomeWeather extends HTMLElement {
     const vane = this.shadowRoot.getElementById("wanemo-vane");
     if (vane && ws.deg !== null) vane.style.transform = "";   // the whole picture turns with the wind, so the vane must not turn again
   }
+  // ---------- wind history: Home Assistant's long-term statistics (mean + max), or its history when there are none
+  _hookWindHistory() {
+    this._wrDays = this._wrDays || 1;
+    this.shadowRoot.addEventListener("click", (ev) => {
+      const b = ev.target.closest("[data-wr]"); if (!b) return;
+      this._wrDays = Number(b.dataset.wr);
+      this.shadowRoot.querySelectorAll("#wrange button").forEach((x) => x.setAttribute("aria-pressed", String(Number(x.dataset.wr) === this._wrDays)));
+      this._loadWindHistory();
+    });
+    const ch = this.shadowRoot.getElementById("wchart");
+    if (ch) {
+      ch.addEventListener("pointermove", (ev) => this._windTip(ev));
+      ch.addEventListener("pointerleave", () => { const t = ch.querySelector(".wtip"); if (t) t.hidden = true; const c = ch.querySelector("#wcur"); if (c) c.setAttribute("visibility", "hidden"); });
+    }
+    if (window.ResizeObserver && ch) { this._wro = new ResizeObserver(() => this._drawWindHistory()); this._wro.observe(ch); }
+  }
+
+  async _loadWindHistory() {
+    const c = this._w?.conf || {}, sp = c.wind_speed, gu = c.wind_gust;
+    if (!sp && !gu) return;
+    if (this._wrBusy) return;
+    this._wrBusy = true;
+    const days = this._wrDays || 1, end = new Date(), start = new Date(end - days * 86400e3);
+    const period = days <= 1 ? "5minute" : "hour";
+    const factor = (eid) => { const u = (this._hass.states[eid]?.attributes?.unit_of_measurement || "km/h").trim(); return TO_KMH[u] ?? TO_KMH[u.toLowerCase()] ?? 1; };
+    const ids = [sp, gu].filter(Boolean);
+    let pts = [];
+    try {
+      const st = await this._hass.callWS({ type: "recorder/statistics_during_period", start_time: start.toISOString(), end_time: end.toISOString(),
+        statistic_ids: ids, period, types: ["mean", "max"] });
+      const a = (st[sp] || []), g = (gu && st[gu]) || [];
+      if (a.length || g.length) {
+        const map = new Map();
+        const t0 = (x) => (typeof x.start === "number" ? x.start : Date.parse(x.start));
+        a.forEach((x) => map.set(t0(x), { t: t0(x), avg: x.mean == null ? null : x.mean * factor(sp), gust: x.max == null ? null : x.max * factor(sp) }));
+        g.forEach((x) => { const k = t0(x), o = map.get(k) || { t: k, avg: null, gust: null }; if (x.max != null) o.gust = Math.max(o.gust ?? 0, x.max * factor(gu)); map.set(k, o); });
+        pts = [...map.values()].sort((p, q) => p.t - q.t);
+      }
+    } catch (e) { /* no statistics: fall back to history */ }
+    if (!pts.length && days <= 10) {
+      try {
+        const h = await this._hass.callWS({ type: "history/history_during_period", start_time: start.toISOString(), end_time: end.toISOString(),
+          entity_ids: ids, minimal_response: true, no_attributes: true, significant_changes_only: false });
+        const step = days <= 1 ? 300e3 : 3600e3, buckets = new Map();
+        const add = (eid, key) => (h[eid] || []).forEach((r) => {
+          const v = parseFloat(r.s); if (!isFinite(v)) return;
+          const t = (r.lu ?? r.last_updated ?? 0) * (r.lu ? 1000 : 1), k = Math.floor((typeof t === "number" ? t : Date.parse(t)) / step) * step;
+          const b = buckets.get(k) || { t: k, sum: 0, n: 0, gust: null };
+          const kv = v * factor(eid);
+          if (key === "avg") { b.sum += kv; b.n += 1; }
+          b.gust = Math.max(b.gust ?? 0, kv);
+          buckets.set(k, b);
+        });
+        add(sp, "avg"); if (gu) add(gu, "gust");
+        pts = [...buckets.values()].sort((p, q) => p.t - q.t).map((b) => ({ t: b.t, avg: b.n ? b.sum / b.n : null, gust: b.gust }));
+      } catch (e) { /* nothing */ }
+    }
+    this._wrBusy = false;
+    this._wrPts = pts; this._wrStart = +start; this._wrEnd = +end;
+    this._drawWindHistory();
+  }
+
+  _drawWindHistory() {
+    const box = this.shadowRoot.getElementById("wchart"), sum = this.shadowRoot.getElementById("wsum");
+    if (!box || !this._wrPts) return;
+    const pts = this._wrPts, days = this._wrDays || 1;
+    if (!pts.length) {
+      box.innerHTML = `<div class="empty">No wind history yet${days > 10 ? " for 30 days – Home Assistant keeps the long history only for sensors with a state class (yours will build up from now)" : ""}.</div>`;
+      if (sum) sum.innerHTML = ""; return;
+    }
+    const W = Math.max(300, box.clientWidth || 600), H = 190, L = 34, R = 8, T = 8, B = 22;
+    const maxV = Math.max(12, ...pts.map((p) => Math.max(p.avg ?? 0, p.gust ?? 0))) * 1.1;
+    const x = (t) => L + (t - this._wrStart) / (this._wrEnd - this._wrStart) * (W - L - R), y = (v) => T + (1 - v / maxV) * (H - T - B);
+    // Beaufort bands
+    let bands = "", lo = 0;
+    BFT.forEach((b, i) => { const hi = Math.min(b[0], maxV); if (lo < maxV) bands += `<rect x="${L}" y="${y(hi)}" width="${W - L - R}" height="${y(lo) - y(hi)}" fill="${b[3]}" opacity="${i % 2 ? 0.16 : 0.1}"/>${hi - lo > maxV * 0.07 ? `<text class="ax" x="${W - R - 2}" y="${y(hi) + 11}" text-anchor="end">${i === 8 ? "8+" : i}</text>` : ""}`; lo = b[0]; });
+    const line = (key) => { let d = "", pen = false; pts.forEach((p) => { const v = p[key]; if (v == null) { pen = false; return; } d += `${pen ? "L" : "M"}${x(p.t).toFixed(1)} ${y(v).toFixed(1)} `; pen = true; }); return d; };
+    const areaD = (() => { const a = pts.filter((p) => p.avg != null); if (!a.length) return ""; return `M${x(a[0].t)} ${y(0)} ` + a.map((p) => `L${x(p.t).toFixed(1)} ${y(p.avg).toFixed(1)}`).join(" ") + ` L${x(a[a.length - 1].t)} ${y(0)} Z`; })();
+    // axes
+    let ticks = "";
+    const ystep = maxV > 60 ? 20 : maxV > 30 ? 10 : 5;
+    for (let v = 0; v <= maxV; v += ystep) ticks += `<text class="ax" x="${L - 5}" y="${y(v) + 3}" text-anchor="end">${v}</text><line x1="${L}" x2="${W - R}" y1="${y(v)}" y2="${y(v)}" stroke="var(--line)" stroke-width=".6"/>`;
+    const narrow = W < 520;
+    const tstep = days <= 1 ? (narrow ? 6 : 3) * 3600e3 : 86400e3 * (days > 10 ? (narrow ? 10 : 5) : (narrow ? 2 : 1));
+    const first = new Date(this._wrStart); if (days <= 1) first.setMinutes(0, 0, 0); else first.setHours(0, 0, 0, 0);
+    const hstep = narrow ? 6 : 3;
+    for (let t = +first + (days <= 1 ? 3600e3 * (hstep - (first.getHours() % hstep)) : 86400e3); t < this._wrEnd; t += tstep) {
+      const d = new Date(t);
+      if (x(t) < L + 14 || x(t) > W - R - 14) continue;
+      const lab = days <= 1 ? d.toLocaleTimeString([], { hour: "numeric" }) : d.toLocaleDateString([], days > 10 ? { day: "numeric", month: "short" } : { weekday: "short" });
+      ticks += `<text class="ax" x="${x(t)}" y="${H - 6}" text-anchor="middle">${esc(lab)}</text>`;
+    }
+    box.innerHTML = `<svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" role="img" aria-label="Wind history">${bands}${ticks}
+      <path d="${areaD}" fill="#2a78d6" opacity=".14"/><path d="${line("gust")}" fill="none" stroke="#e8622c" stroke-width="1.3" stroke-linejoin="round" opacity=".9"/>
+      <path d="${line("avg")}" fill="none" stroke="#2a78d6" stroke-width="2" stroke-linejoin="round"/><line id="wcur" y1="${T}" y2="${H - B}" stroke="var(--muted)" stroke-dasharray="3 3" visibility="hidden"/></svg><div class="wtip" hidden></div>`;
+    this._wrGeom = { x, W, L, R };
+    // summary
+    const peak = pts.reduce((m, p) => ((p.gust ?? -1) > (m?.gust ?? -1) ? p : m), null);
+    const avgs = pts.map((p) => p.avg).filter((v) => v != null), avg = avgs.length ? avgs.reduce((a, b) => a + b, 0) / avgs.length : null;
+    const byDay = {}; pts.forEach((p) => { if (p.avg == null) return; const k = new Date(p.t).toDateString(); (byDay[k] = byDay[k] || []).push(p.avg); });
+    const windiest = Object.entries(byDay).map(([k, v]) => [k, v.reduce((a, b) => a + b, 0) / v.length]).sort((a, b) => b[1] - a[1])[0];
+    const when = (t) => new Date(t).toLocaleString([], { weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
+    const f = (v) => (v == null ? "–" : v.toFixed(v < 10 ? 1 : 0));
+    if (sum) sum.innerHTML = `
+      <div><b>${f(peak?.gust)} km/h</b><span>strongest gust${peak ? ` · ${esc(when(peak.t))} · force ${bftOf(peak.gust) === 8 ? "8+" : bftOf(peak.gust)}` : ""}</span></div>
+      <div><b>${f(avg)} km/h</b><span>average · ${esc(avg == null ? "" : BFT[bftOf(avg)][1].toLowerCase())}</span></div>
+      ${days > 1 && windiest ? `<div><b>${esc(new Date(windiest[0]).toLocaleDateString([], { weekday: "short", day: "numeric", month: "short" }))}</b><span>windiest day · average ${f(windiest[1])} km/h</span></div>` : ""}`;
+  }
+
+  _windTip(ev) {
+    const box = this.shadowRoot.getElementById("wchart"), g = this._wrGeom, pts = this._wrPts;
+    if (!box || !g || !pts?.length) return;
+    const r = box.getBoundingClientRect(), px = (ev.clientX - r.left) / r.width * g.W;
+    let best = null, bd = 1e9; pts.forEach((p) => { const d = Math.abs(g.x(p.t) - px); if (d < bd) { bd = d; best = p; } });
+    const tip = box.querySelector(".wtip"), cur = box.querySelector("#wcur"); if (!tip || !best) return;
+    const f = (v) => (v == null ? "–" : v.toFixed(v < 10 ? 1 : 0));
+    const d = new Date(best.t);
+    tip.innerHTML = `<b>${esc(d.toLocaleString([], (this._wrDays || 1) <= 1 ? { hour: "2-digit", minute: "2-digit" } : { weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }))}</b> · wind ${f(best.avg)} · gust ${f(best.gust)} km/h`;
+    tip.hidden = false; tip.style.left = `${Math.min(Math.max(g.x(best.t) / g.W * r.width, 90), r.width - 90)}px`;
+    if (cur) { cur.setAttribute("x1", g.x(best.t)); cur.setAttribute("x2", g.x(best.t)); cur.setAttribute("visibility", "visible"); }
+  }
+
   _set(id, html) { const el = this.shadowRoot.getElementById(id); if (el && this._html[id] !== html) { this._html[id] = html; el.innerHTML = html; } }
 
   async _load(refresh = false) {
     try { this._w = await this._hass.callWS({ type: `${DOMAIN}/weather` }); }
     catch (e) { this.shadowRoot.innerHTML = `<style>${STYLE}</style><div class="card empty">Weather couldn't load: ${esc(e.message || e)}</div>`; return; }
     if (!refresh || !this._built) this._build();
+    if (!this._wrTimer) { this._loadWindHistory(); this._wrTimer = setInterval(() => this._loadWindHistory(), 10 * 60e3); }
     if (this._windOnly) return this._renderWind();
     this._renderNow(); this._renderSolar(); this._renderExtras(); this._renderSettings(); this._renderWind();
     if (!this._unsubs && !this._solarOnly) this._subscribe();
@@ -300,9 +438,14 @@ class HamletHomeWeather extends HTMLElement {
             <div class="wforce"><span class="fb" id="wfb">–</span><div><div class="fn" id="wword"></div><div class="ff" id="wfeel"></div></div></div>
             <div class="wrow" id="wrow"></div></div></div>
         <div class="bsteps" id="bsteps">${BFT.map((b, i) => `<div class="st" data-b="${i}" style="--c:${b[3]}"><span class="g"></span><span class="bar" style="height:${8 + i * 6}px"></span><span class="n">${i === 8 ? "8+" : i}</span><span class="r">${BFT_RANGE[i]}</span></div>`).join("")}</div>
-        <details class="btable"><summary>What the levels mean (Beaufort scale, km/h)</summary><div id="btable"></div></details></section>`;
+        <details class="btable"><summary>What the levels mean (Beaufort scale, km/h)</summary><div id="btable"></div></details>
+        <div class="whist"><h3><ha-icon icon="mdi:chart-line" style="--mdc-icon-size:18px;color:var(--muted)"></ha-icon>Wind history
+          <span class="seg" id="wrange">${[[1, "24 h"], [7, "7 days"], [30, "30 days"]].map(([d, t]) => `<button data-wr="${d}" aria-pressed="${d === 1}">${t}</button>`).join("")}</span></h3>
+          <div class="wsum" id="wsum"></div><div class="wchart" id="wchart"><div class="empty">Loading…</div></div>
+          <div class="wkey"><span><i style="background:#2a78d6"></i>Wind (average)</span><span><i style="background:#e8622c"></i>Strongest gust</span><span>Bands: Beaufort levels</span></div></div></section>`;
     if (this.getAttribute("section") === "wind") {
       this.shadowRoot.innerHTML = `<style>${STYLE}</style>${windCard}`;
+      this._hookWindHistory();
       this._renderWind();
       return;
     }
@@ -320,6 +463,7 @@ class HamletHomeWeather extends HTMLElement {
         <div class="fc" id="fc"><div class="empty">Loading forecast…</div></div>
         <div id="settings"></div></section>`;
     const root = this.shadowRoot;
+    this._hookWindHistory();
     root.addEventListener("click", (ev) => {
       const b = ev.target.closest("[data-mode]");
       if (b) { this._mode = b.dataset.mode; this._renderForecast(); }

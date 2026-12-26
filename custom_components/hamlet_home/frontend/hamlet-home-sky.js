@@ -92,7 +92,7 @@ export function applySky(root, st) {
 }
 
 /* ------------------------------------------------------------------ own anemometer */
-const TO_KMH = { "km/h": 1, kmh: 1, "m/s": 3.6, mph: 1.609344, kn: 1.852, kt: 1.852, knots: 1.852, "ft/s": 1.09728 };
+export const TO_KMH = { "km/h": 1, kmh: 1, "m/s": 3.6, mph: 1.609344, kn: 1.852, kt: 1.852, knots: 1.852, "ft/s": 1.09728 };
 const POINTS = ["N", "NNE", "NE", "ENE", "E", "ESE", "SE", "SSE", "S", "SSW", "SW", "WSW", "W", "WNW", "NW", "NNW"];
 export const compass = (deg) => (deg === null ? "" : POINTS[Math.round(((deg % 360) + 360) % 360 / 22.5) % 16]);
 const beaufort = [[1, "Calm"], [6, "Light air"], [12, "Light breeze"], [20, "Gentle breeze"], [29, "Moderate breeze"], [39, "Fresh breeze"],
